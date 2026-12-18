@@ -1,0 +1,159 @@
+import { useEffect, useMemo, useState } from "react";
+import { listInterfaces } from "@/api/client";
+import StatusBadge from "@/components/StatusBadge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import type { Variant } from "@/features/format";
+import {
+  filterInterfaces,
+  formatBps,
+  formatSpeed,
+  mergeLiveStatus,
+  sinceText,
+  summarize,
+  type InterfaceFilter,
+} from "@/features/interfaces";
+import type { InterfaceOut, LiveDevice } from "@/types";
+
+const REFRESH_MS = 60_000;
+const FILTERS: [InterfaceFilter, string][] = [
+  ["all", "All"],
+  ["up", "Up"],
+  ["down", "Down"],
+  ["disabled", "Disabled"],
+];
+
+function toneOf(status: string): Variant {
+  if (status === "up") return "success";
+  if (status === "down") return "danger";
+  if (status === "disabled") return "secondary";
+  return "warning";
+}
+
+const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+type LiveValue = Record<string, { status: string }>;
+
+export default function InterfacesSection({ device }: { device: LiveDevice }) {
+  const [rows, setRows] = useState<InterfaceOut[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [filter, setFilter] = useState<InterfaceFilter>("all");
+  const [query, setQuery] = useState("");
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const data = await listInterfaces(device.id);
+        if (!alive) return;
+        setRows(data);
+        setFailed(false);
+        setNow(Date.now());
+      } catch {
+        if (alive) setFailed(true);
+      }
+    };
+    void load();
+    const timer = setInterval(() => void load(), REFRESH_MS);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [device.id]);
+
+  const check = device.checks?.find((c) => c.type === "snmp_if" && c.enabled);
+  const watched = useMemo(
+    () => new Set(check?.type === "snmp_if" ? (check.params.if_indexes ?? []) : []),
+    [check],
+  );
+  const live = device.results?.find((r) => r.type === "snmp_if")?.value as LiveValue | undefined;
+  const merged = useMemo(() => (rows ? mergeLiveStatus(rows, live) : null), [rows, live]);
+  const shown = useMemo(() => (merged ? filterInterfaces(merged, filter, query) : []), [merged, filter, query]);
+
+  if (!check) return null;
+
+  return (
+    <section className="grid gap-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-sm font-medium">Interfaces</h3>
+        {merged && <span className="text-xs text-muted-foreground">{summarize(merged)}</span>}
+      </div>
+      {failed && <p className="text-xs text-amber-600 dark:text-amber-400">Couldn't refresh interfaces</p>}
+      {merged && (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex gap-1">
+              {FILTERS.map(([key, label]) => (
+                <Button
+                  key={key}
+                  size="xs"
+                  variant={filter === key ? "default" : "outline"}
+                  aria-pressed={filter === key}
+                  onClick={() => setFilter(key)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+            <Input
+              className="h-7 max-w-56 flex-1"
+              placeholder="Search name or description"
+              aria-label="Search interfaces"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+          <div className="max-h-72 overflow-auto rounded-md border">
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 bg-background">
+                <tr className="border-b text-left text-muted-foreground">
+                  <th className="px-2 py-1 font-medium">Name</th>
+                  <th className="px-2 py-1 font-medium">Description</th>
+                  <th className="px-2 py-1 font-medium">Status</th>
+                  <th className="px-2 py-1 text-right font-medium">Speed</th>
+                  <th className="px-2 py-1 text-right font-medium">In</th>
+                  <th className="px-2 py-1 text-right font-medium">Out</th>
+                  <th className="px-2 py-1 text-right font-medium">Errors</th>
+                  <th className="px-2 py-1 font-medium">Since</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((r) => {
+                  const hasErr = r.in_err != null && r.out_err != null;
+                  return (
+                    <tr key={r.if_index} className="border-b last:border-0">
+                      <td className="px-2 py-1 font-mono">
+                        {r.name}
+                        {watched.has(r.if_index) && (
+                          <span className="ml-1 rounded border px-1 text-[10px] font-normal text-muted-foreground">
+                            alert
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-2 py-1">{r.alias ?? ""}</td>
+                      <td className="px-2 py-1">
+                        <StatusBadge tone={toneOf(r.status)}>{capitalise(r.status)}</StatusBadge>
+                      </td>
+                      <td className="px-2 py-1 text-right font-mono">{formatSpeed(r.speed_bps)}</td>
+                      <td className="px-2 py-1 text-right font-mono">{formatBps(r.in_bps)}</td>
+                      <td className="px-2 py-1 text-right font-mono">{formatBps(r.out_bps)}</td>
+                      <td
+                        className="px-2 py-1 text-right font-mono"
+                        title={`in errors ${r.in_err ?? "—"}, out errors ${r.out_err ?? "—"}, in discards ${r.in_disc ?? "—"}, out discards ${r.out_disc ?? "—"}`}
+                      >
+                        {hasErr ? (r.in_err ?? 0) + (r.out_err ?? 0) : "—"}
+                      </td>
+                      <td className="px-2 py-1 whitespace-nowrap">{sinceText(r.status_since, now)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {shown.length === 0 && <p className="p-2 text-sm text-muted-foreground">No interfaces match</p>}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

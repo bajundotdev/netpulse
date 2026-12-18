@@ -1,12 +1,14 @@
 import { useRef, useState } from "react";
 import { X } from "lucide-react";
 import { deleteDevice, testDevice, updateDevice } from "@/api/client";
+import InterfacesSection from "@/components/InterfacesSection";
 import StatusBadge from "@/components/StatusBadge";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { certExpiryLine, httpResultDetail } from "@/features/http";
 import { KIND_LABELS, formatResultValue, statusVariant } from "@/features/format";
+import { summarize } from "@/features/interfaces";
 import { useMonitor } from "@/state/MonitorContext";
 import type { LiveDevice, ResultOut } from "@/types";
 
@@ -18,6 +20,15 @@ function errorMessage(err: unknown): string {
     return typeof detail === "string" ? detail : err.message;
   }
   return String(err);
+}
+
+function resultDetail(r: ResultOut): string {
+  if (r.type === "http") return httpResultDetail(r);
+  if (r.type === "snmp_if" && r.value && typeof r.value === "object") {
+    const summary = summarize(Object.values(r.value as Record<string, { status: string }>));
+    return r.reason ? `${r.reason} — ${summary}` : summary;
+  }
+  return r.reason ?? formatResultValue(r.value);
 }
 
 function ResultsTable({ results }: { results: ResultOut[] | null | undefined }) {
@@ -42,7 +53,7 @@ function ResultsTable({ results }: { results: ResultOut[] | null | undefined }) 
             <td className="py-1 pr-2 text-right font-mono">
               {r.latency_ms == null ? "-" : `${Math.round(r.latency_ms)} ms`}
             </td>
-            <td className="py-1">{r.type === "http" ? httpResultDetail(r) : (r.reason ?? formatResultValue(r.value))}</td>
+            <td className="py-1">{resultDetail(r)}</td>
           </tr>
         ))}
       </tbody>
@@ -171,6 +182,7 @@ export default function DeviceDetail({ device, onClose, onEdit }: Props) {
           <h3 className="text-sm font-medium">Latest results</h3>
           <ResultsTable results={device.results} />
         </section>
+        <InterfacesSection device={device} />
         {tested && (
           <section className="grid gap-2">
             <h3 className="text-sm font-medium">Test now</h3>

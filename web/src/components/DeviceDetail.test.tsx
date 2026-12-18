@@ -12,7 +12,7 @@ const { deleteDevice, testDevice, updateDevice, dispatch, reload } = vi.hoisted(
   reload: vi.fn(),
 }));
 
-vi.mock("@/api/client", () => ({ deleteDevice, testDevice, updateDevice }));
+vi.mock("@/api/client", () => ({ deleteDevice, testDevice, updateDevice, listInterfaces: vi.fn().mockResolvedValue([]) }));
 vi.mock("@/state/MonitorContext", () => ({ useMonitor: () => ({ state: {}, dispatch, reload }) }));
 
 const device: LiveDevice = {
@@ -62,6 +62,26 @@ describe("DeviceDetail", () => {
     expect(within(dialog).getByText("FAIL")).toBeInTheDocument();
     expect(within(dialog).getByText("12 ms")).toBeInTheDocument();
     expect(within(dialog).getByText("refused")).toBeInTheDocument();
+  });
+
+  it("shows the interface summary instead of the list in the snmp_if Detail", () => {
+    const dev = {
+      ...device,
+      checks: [{ id: 2, type: "snmp_if", enabled: true, params: {} }],
+      results: [
+        {
+          type: "snmp_if",
+          label: "Interfaces",
+          ok: false,
+          check_id: 2,
+          reason: "Gi1 is down",
+          value: { "1": { name: "Gi1", status: "down", admin: "up" }, "2": { name: "Gi2", status: "up", admin: "up" } },
+        },
+      ],
+    } as unknown as LiveDevice;
+    setup({ device: dev });
+    expect(screen.getByText("Gi1 is down — 1 up · 1 down")).toBeInTheDocument();
+    expect(screen.queryByText(/Gi2 up/)).not.toBeInTheDocument();
   });
 
   it("runs Test now and lists the answer", async () => {
