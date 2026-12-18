@@ -161,7 +161,7 @@ async def export_interfaces(
     what: ExportKind,
     start: datetime,
     end: datetime,
-    if_index: Annotated[list[int] | None, Query()] = None,
+    if_index: Annotated[list[int] | None, Query(max_length=500)] = None,
 ) -> StreamingResponse:
     start, end = _utc(start), _utc(end)
     if start >= end:

@@ -2,6 +2,7 @@ import csv
 import io
 import logging
 import re
+import unicodedata
 from collections.abc import AsyncIterator, Callable, Iterable
 from datetime import UTC, datetime, timedelta, tzinfo
 from itertools import islice
@@ -95,10 +96,6 @@ _EXPORT_CHUNK = 2000
 _FILENAME_UNSAFE = re.compile(r"[^A-Za-z0-9_.-]")
 
 
-def _local_tz() -> tzinfo | None:
-    return datetime.now().astimezone().tzinfo
-
-
 def _line(*cells: object) -> str:
     buf = io.StringIO()
     csv.writer(buf).writerow(cells)
@@ -129,7 +126,9 @@ class InterfaceService:
         changes_retention: timedelta,
         tz: tzinfo | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        export_chunk: int = _EXPORT_CHUNK,
     ) -> None:
+        self._chunk = export_chunk
         self._repo = repo
         self._run = run
         self._devices = devices
@@ -172,7 +171,8 @@ class InterfaceService:
         )
         start = max(start, self._clock() - retention)
         stamp = lambda t: t.astimezone(UTC).strftime("%Y%m%d-%H%M")  # noqa: E731
-        safe = _FILENAME_UNSAFE.sub("_", device.name)
+        folded = unicodedata.normalize("NFKD", device.name).encode("ascii", "ignore").decode()
+        safe = _FILENAME_UNSAFE.sub("_", folded)
         filename = f"{safe}-interfaces-{what}-{stamp(start)}-{stamp(end)}.csv"
         return filename, self._stream(device_id, device.name, what, if_indexes, start, end)
 
@@ -185,23 +185,39 @@ class InterfaceService:
         start: datetime,
         end: datetime,
     ) -> AsyncIterator[str]:
+        try:
+            async for part in self._rows(device_id, device_name, what, if_indexes, start, end):
+                yield part
+        except Exception:
+            log.exception("interface export failed (device %s, %s)", device_id, what)
+            raise
+
+    async def _rows(
+        self,
+        device_id: int,
+        device_name: str,
+        what: ExportKind,
+        if_indexes: list[int] | None,
+        start: datetime,
+        end: datetime,
+    ) -> AsyncIterator[str]:
         yield CSV_BOM + _line(*(CHANGES_COLUMNS if what == "changes" else TRAFFIC_COLUMNS))
         current = {r["if_index"]: r for r in await self._run(self._repo.current, device_id)}
         if what == "changes":
             rows = await self._run(self._repo.changes, device_id, if_indexes, start, end)
-            for chunk in _batched(rows, _EXPORT_CHUNK):
+            for chunk in _batched(rows, self._chunk):
                 yield "".join(self._change_line(device_name, current, r) for r in chunk)
             return
-        it = self._repo.iter_samples(device_id, if_indexes, start, end)
+        it = self._repo.iter_samples(device_id, if_indexes, start, end, chunk=self._chunk)
         while True:
             # One chunk per hop to the DB thread; no session is held across the yields.
-            chunk = await self._run(_take, it, _EXPORT_CHUNK)
+            chunk = await self._run(_take, it, self._chunk)
             if not chunk:
                 return
             yield "".join(self._sample_line(device_name, current, r) for r in chunk)
 
     def _change_line(self, device: str, current: dict[int, dict], r: dict) -> str:
-        local, utc = _times(r["ts"], self._tz or _local_tz())
+        local, utc = _times(r["ts"], self._tz)
         alias = (current.get(r["if_index"]) or {}).get("alias")
         return _line(
             local, utc, csv_safe(device), csv_safe(r["name"]), csv_safe(alias), r["if_index"],
@@ -210,11 +226,11 @@ class InterfaceService:
         )
 
     def _sample_line(self, device: str, current: dict[int, dict], r: dict) -> str:
-        local, utc = _times(r["ts"], self._tz or _local_tz())
+        local, utc = _times(r["ts"], self._tz)
         cur = current.get(r["if_index"]) or {}
         sample = IfSample(**r)
         return _line(
-            local, utc, csv_safe(device), csv_safe(cur.get("name")), csv_safe(cur.get("alias")),
+            local, utc, csv_safe(device), csv_safe(cur.get("name") or f"if{r['if_index']}"), csv_safe(cur.get("alias")),
             r["if_index"], csv_safe(r["status"]), _num(r["in_bps"]), _num(r["out_bps"]),
             _num(sample.util_pct(r["in_bps"]), 1), _num(sample.util_pct(r["out_bps"]), 1),
             r["in_err"], r["out_err"], r["in_disc"], r["out_disc"], _num(r["speed_bps"]),

@@ -210,3 +210,96 @@ def test_export_filename_safe(client):
     fname = cd.split('filename="')[1].rstrip('"')
     assert "/" not in fname and fname.startswith("dc01_core-interfaces-changes-")
     assert fname.endswith(".csv")
+
+
+def _service(client, tz=None, chunk=2):
+    from app.main import CHANGES_RETENTION
+    from app.services.interfaces import InterfaceService
+
+    c = client.app.state.container
+    return InterfaceService(
+        c.interfaces, c.db, c.devices, 14, CHANGES_RETENTION, tz=tz, export_chunk=chunk
+    )
+
+
+def _collect(svc, did, what, start, end):
+    import asyncio
+
+    async def run():
+        _, body = await svc.export(did, what, None, start, end)
+        return "".join([p async for p in body])
+
+    return asyncio.run(run())
+
+
+def test_export_time_local_uses_each_timestamps_own_offset(client):
+    from zoneinfo import ZoneInfo
+
+    did = make(client)
+    repo = client.app.state.container.interfaces
+    repo.save_states(did, {1: IfState("Gi0/1", "Up", datetime.now(UTC))}, datetime.now(UTC))
+    # Europe/Berlin: +01:00 before 2026-03-29 01:00 UTC, +02:00 after.
+    before = datetime(2026, 3, 28, 12, 0, tzinfo=UTC)
+    after = datetime(2026, 3, 30, 12, 0, tzinfo=UTC)
+    repo.add_changes(
+        did,
+        [IfChange(1, "Gi0/1", before, "Up", "Down", None, None),
+         IfChange(1, "Gi0/1", after, "Down", "Up", None, None)],
+    )
+    svc = _service(client, tz=ZoneInfo("Europe/Berlin"))
+    svc._clock = lambda: datetime(2026, 4, 1, tzinfo=UTC)
+    rows = list(csv.reader(io.StringIO(_collect(svc, did, "changes", before - timedelta(days=1), after + timedelta(days=1)).lstrip(BOM))))
+    assert [(r[0], r[1]) for r in rows[1:]] == [
+        ("2026-03-30 14:00:00", "2026-03-30T12:00:00Z"),
+        ("2026-03-28 13:00:00", "2026-03-28T12:00:00Z"),
+    ]
+
+
+def test_export_traffic_chunk_boundaries(client):
+    did = make(client)
+    repo = client.app.state.container.interfaces
+    now = datetime.now(UTC).replace(second=0, microsecond=0)
+    repo.save_states(
+        did, {i: IfState(f"Gi0/{i}", "Up", now) for i in (1, 2, 3)}, now
+    )
+    expected = []
+    samples = []
+    for m in range(3, 0, -1):  # 3 minutes x 3 interfaces = 9 rows, many sharing a ts
+        for i in (1, 2, 3):
+            ts = now - timedelta(minutes=m)
+            samples.append(IfSample(i, ts, "Up", float(m * 10 + i), 0.0, 0, 0, 0, 0, None))
+            expected.append((ts, i))
+    repo.add_samples(did, samples, {})
+    for chunk in (1, 2, 3, 4, 9, 10):  # incl. exact multiples of 9 rows
+        svc = _service(client, chunk=chunk)
+        text = _collect(svc, did, "traffic", now - timedelta(hours=1), now)
+        rows = list(csv.reader(io.StringIO(text.lstrip(BOM))))
+        assert rows[0] == TRAFFIC_HEADER
+        got = [(datetime.fromisoformat(r[1].replace("Z", "+00:00")), int(r[5])) for r in rows[1:]]
+        assert got == expected, chunk
+
+
+def test_export_unknown_interface_gets_fallback_name(client):
+    did = make(client)
+    now = datetime.now(UTC).replace(microsecond=0)
+    repo = client.app.state.container.interfaces
+    repo.add_samples(did, [IfSample(7, now - timedelta(minutes=1), "Up", 1.0, 1.0, 0, 0, 0, 0, None)], {})
+    r = client.get(f"/api/devices/{did}/interfaces/export.csv", params=window(now, what="traffic"))
+    assert read_csv(r)[1][3] == "if7"
+
+
+def test_export_filename_folds_accents(client):
+    did = make(client, name="Café Sw")
+    now = datetime.now(UTC)
+    r = client.get(f"/api/devices/{did}/interfaces/export.csv", params=window(now, what="changes"))
+    assert 'filename="Cafe_Sw-interfaces-changes-' in r.headers["content-disposition"]
+
+
+def test_export_if_index_cap(client):
+    did = make(client)
+    now = datetime.now(UTC)
+    url = f"/api/devices/{did}/interfaces/export.csv"
+    ok = {**window(now, what="changes"), "if_index": list(range(500))}
+    assert client.get(url, params=ok).status_code == 200
+    bad = {**window(now, what="changes"), "if_index": list(range(501))}
+    assert client.get(url, params=bad).status_code == 422
