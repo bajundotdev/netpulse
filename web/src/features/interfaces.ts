@@ -51,6 +51,11 @@ function duration(ms: number): string {
   return `${Math.floor(hours / 24)} d ${hours % 24} h`;
 }
 
+// How long the previous status lasted, from the API's seconds: "12 min", "3 h", "2 d 4 h"; "—" when unknown.
+export function durationText(seconds: number | null | undefined): string {
+  return typeof seconds === "number" && Number.isFinite(seconds) ? duration(seconds * 1000) : NONE;
+}
+
 const pad = (n: number) => String(n).padStart(2, "0");
 
 // "14:32 (3 h)" when the change happened today (local time), else just "2 d 4 h".

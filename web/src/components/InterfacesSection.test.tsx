@@ -4,8 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import InterfacesSection from "./InterfacesSection";
 import type { InterfaceOut, LiveDevice } from "@/types";
 
-const { listInterfaces } = vi.hoisted(() => ({ listInterfaces: vi.fn() }));
-vi.mock("@/api/client", () => ({ listInterfaces }));
+const { listInterfaces, interfaceChanges, interfaceSamples } = vi.hoisted(() => ({
+  listInterfaces: vi.fn(),
+  interfaceChanges: vi.fn(),
+  interfaceSamples: vi.fn(),
+}));
+vi.mock("@/api/client", () => ({ listInterfaces, interfaceChanges, interfaceSamples }));
 
 const row = (over: Partial<InterfaceOut>): InterfaceOut => ({
   if_index: 1,
@@ -162,5 +166,43 @@ describe("InterfacesSection", () => {
       await vi.advanceTimersByTimeAsync(120_000);
     });
     expect(listInterfaces).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("InterfacesSection history and export", () => {
+  it("expands one row at a time under its own row and collapses on a second click", async () => {
+    const { interfaceChanges, interfaceSamples } = await import("@/api/client");
+    vi.mocked(interfaceChanges).mockResolvedValue([]);
+    vi.mocked(interfaceSamples).mockResolvedValue([]);
+    const user = userEvent.setup();
+    setup();
+    const first = await screen.findByRole("button", { name: "Gi1/0/1 history" });
+    expect(first).toHaveAttribute("aria-expanded", "false");
+    await user.click(first);
+    expect(first).toHaveAttribute("aria-expanded", "true");
+    expect(interfaceChanges).toHaveBeenCalledWith(7, 1, "24h");
+    expect(interfaceSamples).toHaveBeenCalledWith(7, 1, "24h");
+    expect(await screen.findByText("No changes in this period")).toBeInTheDocument();
+    const rows = screen.getAllByRole("row");
+    const idx = rows.findIndex((r) => within(r).queryByText("Gi1/0/1"));
+    expect(within(rows[idx + 1]).getByText("No changes in this period")).toBeInTheDocument();
+    const second = screen.getByRole("button", { name: "Gi1/0/2 history" });
+    await user.click(second);
+    expect(first).toHaveAttribute("aria-expanded", "false");
+    expect(second).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getAllByText("No changes in this period")).toHaveLength(1);
+    await user.click(second);
+    expect(screen.queryByText("No changes in this period")).toBeNull();
+  });
+
+  it("exports only the interfaces the filter shows", async () => {
+    const user = userEvent.setup();
+    setup();
+    await screen.findByText("Gi1/0/1");
+    await user.click(screen.getByRole("button", { name: "Down" }));
+    await user.click(screen.getByRole("button", { name: "Export CSV" }));
+    await user.click(screen.getByRole("radio", { name: "Only the 1 shown" }));
+    const href = screen.getByText("Download").closest("a")!.getAttribute("href")!;
+    expect(new URL(href, "http://x").searchParams.getAll("if_index")).toEqual(["2"]);
   });
 });

@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { listInterfaces } from "@/api/client";
+import ExportInterfaces from "@/components/ExportInterfaces";
+import InterfaceHistory from "@/components/InterfaceHistory";
 import StatusBadge from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -47,6 +49,7 @@ function InterfacesTable({ device, check }: { device: LiveDevice; check: CheckOu
   const [filter, setFilter] = useState<InterfaceFilter>("all");
   const [query, setQuery] = useState("");
   const [now, setNow] = useState(() => Date.now());
+  const [expanded, setExpanded] = useState<number | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -76,12 +79,14 @@ function InterfacesTable({ device, check }: { device: LiveDevice; check: CheckOu
   const live = device.results?.find((r) => r.type === "snmp_if")?.value as LiveValue | undefined;
   const merged = useMemo(() => (rows ? mergeLiveStatus(rows, live) : null), [rows, live]);
   const shown = useMemo(() => (merged ? filterInterfaces(merged, filter, query) : []), [merged, filter, query]);
+  const shownIndexes = useMemo(() => shown.map((r) => r.if_index), [shown]);
 
   return (
     <section className="grid gap-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-sm font-medium">Interfaces</h3>
         {merged && <span className="text-xs text-muted-foreground">{summarize(merged)}</span>}
+        {merged && <ExportInterfaces deviceId={device.id} selected={shownIndexes} />}
       </div>
       {failed && <p role="status" className="text-xs text-amber-600 dark:text-amber-400">Couldn't refresh interfaces</p>}
       {merged && (
@@ -125,10 +130,20 @@ function InterfacesTable({ device, check }: { device: LiveDevice; check: CheckOu
               <tbody>
                 {shown.map((r) => {
                   const hasErr = r.in_err != null && r.out_err != null;
+                  const isOpen = expanded === r.if_index;
                   return (
-                    <tr key={r.if_index} className="border-b last:border-0">
+                    <Fragment key={r.if_index}>
+                    <tr className="border-b last:border-0">
                       <td className="px-2 py-1 font-mono">
-                        {r.name}
+                        <button
+                          type="button"
+                          aria-expanded={isOpen}
+                          aria-label={`${r.name} history`}
+                          className="cursor-pointer text-left underline-offset-2 hover:underline"
+                          onClick={() => setExpanded(isOpen ? null : r.if_index)}
+                        >
+                          {r.name}
+                        </button>
                         {watched.has(r.if_index) && (
                           <span className="ml-1 rounded border px-1 text-[10px] font-normal text-muted-foreground">
                             alert
@@ -150,6 +165,14 @@ function InterfacesTable({ device, check }: { device: LiveDevice; check: CheckOu
                       </td>
                       <td className="px-2 py-1 whitespace-nowrap">{sinceText(r.status_since, now)}</td>
                     </tr>
+                    {isOpen && (
+                      <tr className="border-b bg-muted/30 last:border-0">
+                        <td colSpan={8}>
+                          <InterfaceHistory deviceId={device.id} ifIndex={r.if_index} />
+                        </td>
+                      </tr>
+                    )}
+                    </Fragment>
                   );
                 })}
               </tbody>
