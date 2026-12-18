@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from app.domain.models import CheckConfig, CheckType, DeviceConfig, SnmpSettings
 from app.monitoring import traffic as t
 from app.monitoring.monitor import Monitor
-from app.monitoring.snmp_client import SnmpError
+from app.monitoring.snmp_client import SnmpError, SnmpNoSuchObject
 from app.monitoring.traffic import TrafficSampler
 
 S = SnmpSettings("v2c", community="public")
@@ -34,12 +34,13 @@ def col(base, values):
 def walks(in_octets, out_octets, hc=True, oper=None):
     w = {
         t.IF_DESCR: col(t.IF_DESCR, {1: "descr1"}),
-        t.IF_NAME: col(t.IF_NAME, {1: "Gi1"}),
         t.IF_ALIAS: col(t.IF_ALIAS, {1: "uplink"}),
         t.IF_HIGH_SPEED: col(t.IF_HIGH_SPEED, {1: 1000}),
         t.IF_OPER_STATUS: col(t.IF_OPER_STATUS, {1: (oper or 1)}),
         t.IF_ADMIN_STATUS: col(t.IF_ADMIN_STATUS, {1: 1}),
     }
+    for base in (t.IF_IN_ERR, t.IF_OUT_ERR, t.IF_IN_DISC, t.IF_OUT_DISC):
+        w[base] = col(base, {1: 0})
     hc_in, hc_out = (t.IF_HC_IN, t.IF_HC_OUT) if hc else (t.IF_IN, t.IF_OUT)
     w[hc_in] = col(hc_in, {1: in_octets})
     w[hc_out] = col(hc_out, {1: out_octets})
@@ -89,7 +90,7 @@ async def test_two_samples_produce_rates():
     await sampler.sample_once(dev, "h")
     # first read: no rates, but the sink still receives the interface meta
     assert sink.calls[0][1] == []
-    assert sink.calls[0][2] == {1: ("Gi1", "uplink", 1_000_000_000)}
+    assert sink.calls[0][2] == {1: ("descr1", "uplink", 1_000_000_000)}
     clock.advance(60)
     client.walks = walks(1_000_000 + 7_500_000, 2_000_000 + 15_000_000)
     client.uptime = 7000
@@ -115,14 +116,131 @@ async def test_falls_back_to_32bit_when_hc_missing():
     assert s.in_bps == 600 * 8 / 60 and s.out_bps == 1200 * 8 / 60
 
 
-async def test_name_falls_back_to_descr_and_empty_alias_and_zero_speed_are_none():
+async def test_empty_alias_and_zero_speed_are_none_and_name_is_ifdescr():
     w = walks(1, 1)
-    w[t.IF_NAME] = {}
     w[t.IF_ALIAS] = col(t.IF_ALIAS, {1: ""})
     w[t.IF_HIGH_SPEED] = col(t.IF_HIGH_SPEED, {1: 0})
     sampler, sink, _ = build(FakeClient(w))
     await sampler.sample_once(make_device(), "h")
     assert sink.calls[0][2] == {1: ("descr1", None, None)}
+
+
+async def test_32bit_walked_only_when_an_interface_lacks_hc():
+    client = FakeClient(walks(1, 1))
+    sampler, _, _ = build(client)
+    seen = []
+    orig = client.walk
+
+    async def spy(host, settings, base, timeout_ms):
+        seen.append(base)
+        return await orig(host, settings, base, timeout_ms)
+
+    client.walk = spy
+    await sampler.sample_once(make_device(), "h")
+    assert t.IF_IN not in seen and t.IF_OUT not in seen
+    seen.clear()
+    client.walks = walks(1, 1, hc=False)
+    await sampler.sample_once(make_device(did=2), "h")
+    assert t.IF_IN in seen and t.IF_OUT in seen
+
+
+async def test_absent_hc_columns_read_as_missing():
+    class Absent(FakeClient):
+        async def walk(self, host, settings, base_oid, timeout_ms):
+            if base_oid in (t.IF_HC_IN, t.IF_HC_OUT):
+                raise SnmpNoSuchObject("no such object")
+            return await super().walk(host, settings, base_oid, timeout_ms)
+
+    sampler, sink, _ = build(Absent(walks(5, 6, hc=False)))
+    await sampler.sample_once(make_device(), "h")
+    assert sampler._prev[1].rows[1].hc is False
+
+
+async def test_missing_error_counter_skips_the_interface():
+    w = walks(1, 1)
+    w[t.IF_IN_ERR] = {}
+    sampler, sink, _ = build(FakeClient(w))
+    await sampler.sample_once(make_device(), "h")
+    assert sampler._prev[1].rows == {} and sink.calls[0][2] == {}
+
+
+async def test_transient_hc_failure_skips_the_read_and_no_spike_follows():
+    class Flaky(FakeClient):
+        fail: set = set()
+
+        async def walk(self, host, settings, base_oid, timeout_ms):
+            if base_oid in self.fail:
+                raise SnmpError("No SNMP response received before timeout")
+            return await super().walk(host, settings, base_oid, timeout_ms)
+
+    def both(n):
+        w = walks(10**12 + n, 10**12 + n)
+        w[t.IF_IN] = col(t.IF_IN, {1: (10**12 + n) % 2**32})
+        w[t.IF_OUT] = col(t.IF_OUT, {1: (10**12 + n) % 2**32})
+        return w
+
+    client = Flaky(both(0), uptime=1000)
+    sampler, sink, clock = build(client)
+    dev = make_device()
+    await sampler.sample_once(dev, "h")
+    clock.advance(60)
+    client.uptime, client.fail, client.walks = 7000, {t.IF_HC_IN}, both(6000)
+    await sampler.sample_once(dev, "h")
+    assert len(sink.calls) == 1  # failed read: nothing stored, previous read kept
+    clock.advance(60)
+    client.uptime, client.fail, client.walks = 13000, set(), both(12000)
+    await sampler.sample_once(dev, "h")
+    [s] = sink.calls[1][1]
+    assert s.in_bps == 12000 * 8 / 120
+
+
+async def test_sibling_walks_are_cancelled_when_one_fails():
+    class Slow(FakeClient):
+        cancelled = 0
+
+        async def walk(self, host, settings, base_oid, timeout_ms):
+            if base_oid == t.IF_OPER_STATUS:
+                raise SnmpError("boom")
+            try:
+                await asyncio.sleep(5)
+            except asyncio.CancelledError:
+                Slow.cancelled += 1
+                raise
+
+    sampler, sink, _ = build(Slow(walks(1, 1)))
+    await sampler.sample_once(make_device(), "h")
+    assert sink.calls == [] and Slow.cancelled > 0
+
+
+async def test_read_timeout_is_skipped(monkeypatch):
+    class Hang(FakeClient):
+        async def walk(self, *a):
+            await asyncio.sleep(5)
+
+    monkeypatch.setattr(t, "READ_TIMEOUT_S", 0.02)
+    sampler, sink, _ = build(Hang())
+    await sampler.sample_once(make_device(), "h")
+    assert sink.calls == [] and sampler._prev == {}
+
+
+async def test_loop_survives_sink_errors():
+    from sqlalchemy.exc import IntegrityError
+
+    client = FakeClient(walks(1, 1))
+    calls = []
+
+    async def sink(device_id, samples, meta):
+        calls.append(device_id)
+        raise IntegrityError("insert", {}, Exception("fk")) if len(calls) == 1 else RuntimeError("x")
+
+    sampler = TrafficSampler(client, sink, fake_resolver, Clock(), interval_s=0.01, stagger_s=0)
+    await sampler.upsert(make_device())
+    for _ in range(100):
+        if len(calls) >= 3:
+            break
+        await asyncio.sleep(0.01)
+    assert len(calls) >= 3
+    await sampler.stop()
 
 
 async def test_admin_down_is_disabled():
@@ -238,3 +356,34 @@ async def test_monitor_upsert_and_remove_drive_sampler():
     await mon.remove(1)
     await mon.stop()
     assert fake.calls == [("upsert", 1), ("upsert", 1), ("remove", 1), ("stop",)]
+
+
+async def test_monitor_remove_with_running_check_task_removes_sampler_first():
+    from app.monitoring.factory import CheckerFactory
+    from app.monitoring.status_store import StatusStore
+
+    class Bus:
+        async def publish(self, topic, payload):
+            pass
+
+    order = []
+
+    class Sampler(FakeSampler):
+        async def remove(self, device_id):
+            order.append(("sampler_remove", mon._tasks.get(device_id) is None))
+
+    class Checker:
+        async def check(self, host, timeout_ms):
+            await asyncio.sleep(10)
+
+    factory = CheckerFactory()
+    factory.register(CheckType.PING, lambda c, d: Checker())
+    mon = Monitor(factory, StatusStore(), Bus(), resolver=fake_resolver, stagger_s=0,
+                  sampler=Sampler())
+    dev = make_device()
+    await mon.start([dev])
+    await asyncio.sleep(0.02)
+    task = mon._tasks[1]
+    await mon.remove(1)
+    assert task.done() and order == [("sampler_remove", True)]
+    await mon.stop()

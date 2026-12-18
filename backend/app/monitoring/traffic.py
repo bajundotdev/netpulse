@@ -21,7 +21,9 @@ from app.monitoring.checkers.snmp import (
     if_status,
 )
 from app.monitoring.resolve import ResolveError, resolve_host
-from app.monitoring.snmp_client import SnmpClient, SnmpError
+from sqlalchemy.exc import IntegrityError
+
+from app.monitoring.snmp_client import SnmpClient, SnmpError, SnmpNoSuchObject
 
 log = logging.getLogger(__name__)
 
@@ -37,9 +39,13 @@ IF_IN_ERR = "1.3.6.1.2.1.2.2.1.14"
 IF_OUT_DISC = "1.3.6.1.2.1.2.2.1.19"
 IF_OUT_ERR = "1.3.6.1.2.1.2.2.1.20"
 
-# Columns a device may lack: a failed walk of one of these reads as empty.
-_OPTIONAL = (IF_DESCR, IF_NAME, IF_ALIAS, IF_HIGH_SPEED, IF_HC_IN, IF_HC_OUT, IF_ADMIN_STATUS)
-_REQUIRED = (IF_OPER_STATUS, IF_IN, IF_OUT, IF_IN_ERR, IF_OUT_ERR, IF_IN_DISC, IF_OUT_DISC)
+# Only a column the agent does not implement may be missing; any other SNMP failure (a lost
+# packet, a timeout) fails the whole read, so one read never mixes data of different quality.
+_ABSENT_OK = (IF_ALIAS, IF_HIGH_SPEED, IF_HC_IN, IF_HC_OUT)
+_ALWAYS = (
+    IF_DESCR, IF_OPER_STATUS, IF_ADMIN_STATUS,
+    IF_IN_ERR, IF_OUT_ERR, IF_IN_DISC, IF_OUT_DISC,
+)
 READ_TIMEOUT_S = 30.0
 
 Sink = Callable[[int, list[IfSample], dict], Awaitable[None]]
@@ -125,6 +131,8 @@ class TrafficSampler:
                 raise
             except (ResolveError, TimeoutError) as e:
                 log.debug("traffic sample skipped for %s: %s", device.name, e)
+            except IntegrityError as e:
+                log.debug("traffic rows for %s rejected (device deleted?): %s", device.name, e)
             except Exception:
                 log.exception("traffic sample failed for %s", device.name)
             await asyncio.sleep(max(0.0, self._interval_s - (loop.time() - started)))
@@ -150,43 +158,65 @@ class TrafficSampler:
         async def walk(base: str) -> dict[int, Any]:
             try:
                 return _by_index(await self._client.walk(host, settings, base, timeout_ms))
-            except SnmpError:
-                if base in _OPTIONAL:
+            except SnmpNoSuchObject:
+                if base in _ABSENT_OK:
                     return {}
                 raise
 
-        bases = _REQUIRED + _OPTIONAL
-        got, uptime = await asyncio.gather(
-            asyncio.gather(*(walk(b) for b in bases)),
-            self._client.get(host, settings, [SYS_UPTIME], timeout_ms),
-        )
-        col = dict(zip(bases, got))
+        async def uptime() -> int:
+            got = await self._client.get(host, settings, [SYS_UPTIME], timeout_ms)
+            return _int(got[SYS_UPTIME])
+
+        try:
+            async with asyncio.TaskGroup() as tg:
+                tasks = {b: tg.create_task(walk(b)) for b in (*_ALWAYS, *_ABSENT_OK)}
+                up = tg.create_task(uptime())
+        except BaseExceptionGroup as eg:  # a failing walk cancels its siblings; surface the first
+            raise eg.exceptions[0] from None
+        col = {b: t.result() for b, t in tasks.items()}
+        # 32-bit octet counters only for interfaces without 64-bit ones (second step).
+        hc_ok = {i for i in col[IF_HC_IN] if i in col[IF_HC_OUT]}
+        if any(i not in hc_ok for i in col[IF_OPER_STATUS]):
+            try:
+                async with asyncio.TaskGroup() as tg:
+                    t_in = tg.create_task(walk(IF_IN))
+                    t_out = tg.create_task(walk(IF_OUT))
+            except BaseExceptionGroup as eg:
+                raise eg.exceptions[0] from None
+            col[IF_IN], col[IF_OUT] = t_in.result(), t_out.result()
+        else:
+            col[IF_IN], col[IF_OUT] = {}, {}
+
         ts = self._clock()
         rows: dict[int, IfCounters] = {}
         meta: dict[int, tuple[str, str | None, int | None]] = {}
         for index, oper in col[IF_OPER_STATUS].items():
-            hc = index in col[IF_HC_IN] and index in col[IF_HC_OUT]
-            if hc:
-                in_o, out_o = _int(col[IF_HC_IN][index]), _int(col[IF_HC_OUT][index])
+            if index in hc_ok:
+                hc, in_o, out_o = True, _int(col[IF_HC_IN][index]), _int(col[IF_HC_OUT][index])
             elif index in col[IF_IN] and index in col[IF_OUT]:
-                in_o, out_o = _int(col[IF_IN][index]), _int(col[IF_OUT][index])
+                hc, in_o, out_o = False, _int(col[IF_IN][index]), _int(col[IF_OUT][index])
             else:
                 continue
-            mbps = _int(col[IF_HIGH_SPEED].get(index) or 0)
-            speed = mbps * 1_000_000 or None
+            if not all(
+                index in col[b] for b in (IF_IN_ERR, IF_OUT_ERR, IF_IN_DISC, IF_OUT_DISC)
+            ):
+                continue  # a missing error counter is not zero: skip the interface this read
+            speed = _int(col[IF_HIGH_SPEED].get(index) or 0) * 1_000_000 or None
             _, status = if_status(oper, col[IF_ADMIN_STATUS].get(index, 1))
             rows[index] = IfCounters(
                 status=status,
                 in_octets=in_o,
                 out_octets=out_o,
                 hc=hc,
-                in_err=_int(col[IF_IN_ERR].get(index, 0)),
-                out_err=_int(col[IF_OUT_ERR].get(index, 0)),
-                in_disc=_int(col[IF_IN_DISC].get(index, 0)),
-                out_disc=_int(col[IF_OUT_DISC].get(index, 0)),
+                in_err=_int(col[IF_IN_ERR][index]),
+                out_err=_int(col[IF_OUT_ERR][index]),
+                in_disc=_int(col[IF_IN_DISC][index]),
+                out_disc=_int(col[IF_OUT_DISC][index]),
                 speed_bps=speed,
             )
-            name = str(col[IF_NAME].get(index) or col[IF_DESCR].get(index) or f"if{index}")
+            # Same name the 5 s recorder shows (ifDescr), so the table never flips between two.
+            name = str(col[IF_DESCR].get(index) or f"if{index}")
             alias = str(col[IF_ALIAS].get(index) or "") or None
             meta[index] = (name, alias, speed)
-        return CounterRead(ts, _int(uptime[SYS_UPTIME]), rows), meta
+        return CounterRead(ts, up.result(), rows), meta
+

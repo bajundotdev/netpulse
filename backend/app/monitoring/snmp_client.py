@@ -44,6 +44,10 @@ class SnmpError(Exception):
     pass
 
 
+class SnmpNoSuchObject(SnmpError):
+    """The agent does not implement the object (noSuchObject / noSuchInstance / endOfMibView)."""
+
+
 class SnmpClient(Protocol):
     async def get(
         self, host: str, settings: SnmpSettings, oids: list[str], timeout_ms: int
@@ -56,7 +60,7 @@ class SnmpClient(Protocol):
 
 def _plain(value: Any) -> Any:
     if isinstance(value, (NoSuchObject, NoSuchInstance, EndOfMibView)):
-        raise SnmpError("no such object")
+        raise SnmpNoSuchObject("no such object")
     if isinstance(value, Integer):
         return int(value)
     return value.prettyPrint()

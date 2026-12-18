@@ -1,3 +1,4 @@
+from collections.abc import Callable
 import asyncio
 import contextlib
 import logging
@@ -36,6 +37,7 @@ from app.monitoring.factory import CheckerFactory, default_factory
 from app.monitoring.monitor import Monitor
 from app.monitoring.snmp_client import PysnmpClient
 from app.monitoring.status_store import StatusStore
+from app.monitoring.traffic import Sink as TrafficSink
 from app.monitoring.traffic import TrafficSampler
 from app.services.devices import DeviceService, ValidationFailed
 from app.services.events import EventLogWriter, EventService
@@ -71,7 +73,11 @@ class Container:
     history_service: HistoryService
 
 
-def _build_container(settings: Settings, factory: CheckerFactory | None) -> Container:
+def _build_container(
+    settings: Settings,
+    factory: CheckerFactory | None,
+    traffic_sampler: Callable[[TrafficSink], TrafficSampler] | None = None,
+) -> Container:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     box = SecretBox(settings.key_path)
     session_factory = make_session_factory(settings.db_path)
@@ -95,7 +101,8 @@ def _build_container(settings: Settings, factory: CheckerFactory | None) -> Cont
 
     snmp_client = PysnmpClient()
     http_pool = HttpClientPool()
-    sampler = TrafficSampler(snmp_client, interface_recorder.record_samples)
+    sink = interface_recorder.record_samples
+    sampler = traffic_sampler(sink) if traffic_sampler else TrafficSampler(snmp_client, sink)
     monitor = Monitor(
         factory or default_factory(snmp_client, http_pool, CertReader()),
         store,
@@ -146,12 +153,13 @@ def create_app(
     *,
     factory: CheckerFactory | None = None,
     start_monitor: bool = True,
+    traffic_sampler: Callable[[TrafficSink], TrafficSampler] | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        c = _build_container(settings, factory)
+        c = _build_container(settings, factory, traffic_sampler)
         app.state.container = c
         prune_task: asyncio.Task | None = None
         try:

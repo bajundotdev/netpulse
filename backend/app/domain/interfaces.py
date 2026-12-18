@@ -137,8 +137,8 @@ def rates(prev: CounterRead | None, cur: CounterRead) -> list[IfSample]:
     samples: list[IfSample] = []
     for index, now in cur.rows.items():
         before = prev.rows.get(index)
-        if before is None:
-            continue
+        if before is None or before.hc != now.hc:
+            continue  # new, or counter width changed between reads: deltas are not comparable
         d_in = _octet_delta(before.in_octets, now.in_octets, now.hc, now.speed_bps, elapsed)
         d_out = _octet_delta(before.out_octets, now.out_octets, now.hc, now.speed_bps, elapsed)
         if d_in is None or d_out is None:
@@ -151,6 +151,9 @@ def rates(prev: CounterRead | None, cur: CounterRead) -> list[IfSample]:
         )
         if any(e < 0 for e in errs):
             continue
+        in_bps, out_bps = d_in * 8 / elapsed, d_out * 8 / elapsed
+        if now.hc and now.speed_bps and max(in_bps, out_bps) > now.speed_bps:
+            continue  # 64-bit counter cannot wrap: a rate above line speed is a glitch
         if before.status != "up" and now.status != "up" and not d_in and not d_out and not any(errs):
             continue
         samples.append(
@@ -158,8 +161,8 @@ def rates(prev: CounterRead | None, cur: CounterRead) -> list[IfSample]:
                 if_index=index,
                 ts=ts,
                 status=now.status,
-                in_bps=d_in * 8 / elapsed,
-                out_bps=d_out * 8 / elapsed,
+                in_bps=in_bps,
+                out_bps=out_bps,
                 in_err=errs[0],
                 out_err=errs[1],
                 in_disc=errs[2],

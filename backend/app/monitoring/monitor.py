@@ -120,9 +120,9 @@ class Monitor:
         self._generation.pop(device_id, None)
         self._tracker.forget(device_id)
         self._store.remove(device_id)
-        await self._reap(old)
         if self._sampler is not None:
             await self._sampler.remove(device_id)
+        await self._reap(old)
 
     @staticmethod
     async def _reap(task: asyncio.Task | None) -> None:

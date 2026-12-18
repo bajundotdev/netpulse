@@ -164,3 +164,34 @@ def test_csv_safe():
     assert csv_safe("Server A") == "Server A"
     assert csv_safe("") == ""
     assert csv_safe(None) == ""
+
+
+def test_rates_skip_when_counter_width_changed():
+    prev = read(T0, 0, i1=counters(hc=True, in_octets=10**12), i2=counters(hc=True))
+    cur = read(
+        T0 + timedelta(seconds=60), 6000,
+        i1=counters(hc=False, in_octets=(10**12 + 600) % 2**32),
+        i2=counters(hc=True, in_octets=60),
+    )
+    assert [s.if_index for s in rates(prev, cur)] == [2]
+
+
+def test_rates_skip_hc_rate_above_line_speed():
+    prev = read(T0, 0, i1=counters(), i2=counters())
+    cur = read(
+        T0 + timedelta(seconds=60), 6000,
+        i1=counters(in_octets=10**12), i2=counters(in_octets=60),
+    )
+    assert [s.if_index for s in rates(prev, cur)] == [2]
+
+
+def test_rates_hc_rate_above_unknown_speed_is_kept():
+    prev = read(T0, 0, i1=counters(speed_bps=None))
+    cur = read(T0 + timedelta(seconds=60), 6000, i1=counters(speed_bps=None, in_octets=10**12))
+    assert len(rates(prev, cur)) == 1
+
+
+def test_rates_never_negative():
+    prev = read(T0, 0, i1=counters(hc=False, in_octets=5000, speed_bps=None))
+    cur = read(T0 + timedelta(seconds=60), 6000, i1=counters(hc=False, in_octets=100, speed_bps=None))
+    assert all(s.in_bps >= 0 and s.out_bps >= 0 for s in rates(prev, cur))

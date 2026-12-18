@@ -13,26 +13,30 @@ import time
 from pathlib import Path
 
 import httpx2 as httpx
+from sqlalchemy import func, select
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.config import Settings  # noqa: E402
-from app.domain.models import (  # noqa: E402
-    CheckConfig,
-    CheckResult,
-    CheckType,
-    DeviceConfig,
-    SnmpSettings,
-)
+from app.domain.models import CheckResult, CheckType  # noqa: E402
+from app.infra.db import InterfaceSampleRow  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.monitoring.factory import CheckerFactory  # noqa: E402
-from app.monitoring.traffic import IF_HC_IN, IF_HC_OUT, IF_OPER_STATUS, TrafficSampler  # noqa: E402
+from app.monitoring.traffic import (  # noqa: E402
+    IF_ADMIN_STATUS,
+    IF_DESCR,
+    IF_HC_IN,
+    IF_HC_OUT,
+    IF_OPER_STATUS,
+    TrafficSampler,
+)
 
 DEVICES = 50
 INTERVAL_S = 5
 BUDGET_PCT = 5.0
 CHECK_DELAY_S = 0.02
 INTERFACES = 24
+SAMPLE_INTERVAL_S = 5.0  # the real sampler runs once a minute; 12x as often stresses the writes
 
 
 class FakeChecker:
@@ -41,7 +45,15 @@ class FakeChecker:
 
     async def check(self, host: str, timeout_ms: int) -> CheckResult:
         await asyncio.sleep(CHECK_DELAY_S)
-        return CheckResult(self.type, self.label, True, latency_ms=CHECK_DELAY_S * 1000)
+        value = None
+        if self.type is CheckType.SNMP_IF:
+            value = {
+                i: {"name": f"Gi{i}", "status": "up", "admin": "up"}
+                for i in range(1, INTERFACES + 1)
+            }
+        return CheckResult(
+            self.type, self.label, True, latency_ms=CHECK_DELAY_S * 1000, value=value
+        )
 
 
 def fake_factory() -> CheckerFactory:
@@ -50,6 +62,7 @@ def fake_factory() -> CheckerFactory:
     factory.register(
         CheckType.TCP, lambda c, d: FakeChecker(CheckType.TCP, f"tcp/{c.params['port']}")
     )
+    factory.register(CheckType.SNMP_IF, lambda c, d: FakeChecker(CheckType.SNMP_IF, "interfaces"))
     return factory
 
 
@@ -65,32 +78,28 @@ class FakeSnmpClient:
 
     async def walk(self, host, settings, base_oid, timeout_ms):
         await asyncio.sleep(0.002)
-        self._octets += 1_000_000
-        if base_oid == IF_OPER_STATUS:
-            value = 1
-        elif base_oid in (IF_HC_IN, IF_HC_OUT):
+        if base_oid == IF_DESCR:
+            return {f"{base_oid}.{i}": f"Gi{i}" for i in range(1, INTERFACES + 1)}
+        if base_oid in (IF_HC_IN, IF_HC_OUT):
+            self._octets += 1_000_000  # well below line speed
             value = self._octets
+        elif base_oid in (IF_OPER_STATUS, IF_ADMIN_STATUS):
+            value = 1
         else:
-            return {}
+            value = 0
         return {f"{base_oid}.{i}": value for i in range(1, INTERFACES + 1)}
 
 
-async def run(duration_s: float) -> float:
+def fake_sampler(sink) -> TrafficSampler:
+    return TrafficSampler(FakeSnmpClient(), sink, interval_s=SAMPLE_INTERVAL_S, stagger_s=1.0)
+
+
+async def run(duration_s: float) -> tuple[float, int]:
     with tempfile.TemporaryDirectory() as tmp:
-        app = create_app(Settings(data_dir=Path(tmp)), factory=fake_factory())
+        app = create_app(
+            Settings(data_dir=Path(tmp)), factory=fake_factory(), traffic_sampler=fake_sampler
+        )
         async with app.router.lifespan_context(app):
-            # Per-minute traffic samplers for the same 50 devices, on a fake SNMP client.
-            container = app.state.container
-            sampler = TrafficSampler(FakeSnmpClient(), container.interface_recorder.record_samples)
-            container.monitor._sampler = sampler
-            for i in range(DEVICES):
-                await sampler.upsert(
-                    DeviceConfig(
-                        id=1000 + i, name=f"snmp-{i:02d}", host=f"10.9.0.{i + 1}",
-                        snmp=SnmpSettings("v2c", community="public"),
-                        checks=(CheckConfig(None, CheckType.SNMP_IF, {}),),
-                    )
-                )
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as api:
                 for i in range(DEVICES):
@@ -107,17 +116,34 @@ async def run(duration_s: float) -> float:
                         },
                     )
                     r.raise_for_status()
+                for i in range(DEVICES):  # SNMP devices: the sampler writes into real rows
+                    r = await api.post(
+                        "/api/devices",
+                        json={
+                            "name": f"snmp-{i:02d}",
+                            "host": f"10.1.{i // 250}.{i % 250 + 1}",
+                            "interval_s": INTERVAL_S,
+                            "snmp": {"version": "v2c", "community": "public"},
+                            "checks": [{"type": "snmp_if", "params": {}}],
+                        },
+                    )
+                    r.raise_for_status()
                 cpu0, wall0 = time.process_time(), time.monotonic()
                 await asyncio.sleep(duration_s)
                 cpu, wall = time.process_time() - cpu0, time.monotonic() - wall0
-    return 100.0 * cpu / wall
+                with app.state.container.session_factory() as session:
+                    rows = session.scalar(select(func.count()).select_from(InterfaceSampleRow))
+    return 100.0 * cpu / wall, rows or 0
 
 
 def main() -> int:
     duration = float(sys.argv[1]) if len(sys.argv) > 1 else 60.0
-    pct = asyncio.run(run(duration))
+    pct, rows = asyncio.run(run(duration))
     verdict = "CPU < 5%" if pct < BUDGET_PCT else "CPU >= 5%"
-    print(f"{DEVICES} devices @ {INTERVAL_S}s for {duration:.0f}s: {pct:.2f}% of one core, {verdict}")
+    print(
+        f"{DEVICES}+{DEVICES} SNMP devices @ {INTERVAL_S}s for {duration:.0f}s: "
+        f"{pct:.2f}% of one core, {verdict}; {rows} interface_samples rows inserted"
+    )
     return 0 if pct < BUDGET_PCT else 1
 
 
