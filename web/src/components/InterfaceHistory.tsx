@@ -33,7 +33,7 @@ export default function InterfaceHistory({ deviceId, ifIndex }: { deviceId: numb
   }, [deviceId, ifIndex, range, key]);
 
   const ready = data && data !== "failed" && data.key === key ? data : null;
-  const changes = ready ? [...ready.changes].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts)) : [];
+  const changes = ready ? [...ready.changes].sort((a, b) => (Date.parse(b.ts) || -Infinity) - (Date.parse(a.ts) || -Infinity)) : [];
 
   return (
     <div className="grid gap-3 p-2">
@@ -61,6 +61,7 @@ export default function InterfaceHistory({ deviceId, ifIndex }: { deviceId: numb
       {!data && <p className="text-sm text-muted-foreground">Loading…</p>}
       {ready && (
         <>
+          {/* Snapshot as of load: the right edge only moves when the range changes or the dialog reopens. */}
           <TrafficChart samples={ready.samples} range={range} now={ready.at} />
           {changes.length === 0 ? (
             <p className="text-sm text-muted-foreground">No changes in this period</p>

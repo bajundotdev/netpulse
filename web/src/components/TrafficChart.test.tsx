@@ -89,4 +89,12 @@ describe("TrafficChart", () => {
     );
     expect(screen.getByRole("img")).toHaveAttribute("aria-label", "Traffic: peak in 0 b/s, peak out 0 b/s");
   });
+
+  it("still draws samples stamped after now (client clock behind the server)", () => {
+    const { container } = render(
+      <TrafficChart range="1h" now={T0} samples={[sample(1), sample(2, { in_bps: 5_000_000 })]} />,
+    );
+    expect(screen.getByRole("img")).toHaveAttribute("aria-label", expect.stringContaining("peak in 5.0 Mb/s"));
+    expect(container.querySelectorAll('path[data-line="in"]')).toHaveLength(1);
+  });
 });

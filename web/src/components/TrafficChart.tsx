@@ -36,17 +36,18 @@ function TrafficChart({
   if (samples.length === 0) {
     return <p className="text-sm text-muted-foreground">No traffic recorded in this period</p>;
   }
-  const end = now;
-  const start = end - RANGE_MS[range];
-  const points: Point[] = samples
+  const all: Point[] = samples
     .map((s) => ({
       t: new Date(s.ts).getTime(),
       in: s.in_bps,
       out: s.out_bps,
       problems: s.in_err + s.out_err + s.in_disc + s.out_disc,
     }))
-    .filter((p) => Number.isFinite(p.t) && p.t >= start && p.t <= end)
-    .sort((a, b) => a.t - b.t);
+    .filter((p) => Number.isFinite(p.t));
+  // Never drop a sample for being "in the future" (client clock behind the server's).
+  const end = Math.max(now, ...all.map((p) => p.t));
+  const start = end - RANGE_MS[range];
+  const points = all.filter((p) => p.t >= start).sort((a, b) => a.t - b.t);
   const peakIn = Math.max(0, ...points.map((p) => p.in));
   const peakOut = Math.max(0, ...points.map((p) => p.out));
   const peak = Math.max(1, peakIn, peakOut);
