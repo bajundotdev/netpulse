@@ -39,6 +39,7 @@ from app.monitoring.status_store import StatusStore
 from app.services.devices import DeviceService, ValidationFailed
 from app.services.events import EventLogWriter, EventService
 from app.services.history import HistoryService, HistoryWriter
+from app.services.interfaces import InterfaceRecorder
 
 WEB_DIST = REPO_ROOT / "web" / "dist"
 
@@ -64,6 +65,7 @@ class Container:
     events: EventService
     history: StatusHistoryRepository
     interfaces: InterfaceRepository
+    interface_recorder: InterfaceRecorder
     history_writer: HistoryWriter
     history_service: HistoryService
 
@@ -84,6 +86,8 @@ def _build_container(settings: Settings, factory: CheckerFactory | None) -> Cont
     bus.subscribe("domain_event", EventLogWriter(event_repo, bus, db).handle)
     history_writer = HistoryWriter(history_repo, db)
     bus.subscribe("status", history_writer.handle)
+    interface_recorder = InterfaceRecorder(interface_repo, db)
+    bus.subscribe("result", interface_recorder.handle)
     broadcaster = SseBroadcaster()
     for topic in ("status", "result", "event", "devices"):
         bus.subscribe(topic, partial(broadcaster.handle, topic))
@@ -105,6 +109,7 @@ def _build_container(settings: Settings, factory: CheckerFactory | None) -> Cont
         events=EventService(event_repo, db),
         history=history_repo,
         interfaces=interface_repo,
+        interface_recorder=interface_recorder,
         history_writer=history_writer,
         history_service=HistoryService(history_repo, device_repo, db),
     )
@@ -149,6 +154,10 @@ def create_app(
                 log.exception("history prune failed")
             prune_task = asyncio.create_task(_prune_hourly(c))
             if start_monitor:
+                try:
+                    await c.interface_recorder.load()
+                except Exception:
+                    log.exception("could not load interface states")
                 try:
                     last_known = await c.db(c.history.last_known_statuses)
                 except Exception:
