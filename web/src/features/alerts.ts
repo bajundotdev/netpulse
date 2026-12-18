@@ -73,6 +73,18 @@ export function primeAudio(): AudioContext | null {
   }
 }
 
+const ARM_EVENTS = ["pointerdown", "pointerup", "click", "keydown"] as const;
+
+// Browsers only allow audio after a real user activation, and not every event counts (touch
+// pointerdown, Escape). Try on each gesture type until the context is running, then stop.
+export function armAudioOnFirstGesture(target: EventTarget, prime: () => AudioContext | null = primeAudio): void {
+  const onGesture = () => {
+    if (prime()?.state !== "running") return;
+    for (const type of ARM_EVENTS) target.removeEventListener(type, onGesture);
+  };
+  for (const type of ARM_EVENTS) target.addEventListener(type, onGesture);
+}
+
 export function beep(): void {
   try {
     const ctx = primeAudio();

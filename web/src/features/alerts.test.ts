@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { DeviceStatus } from "@/types";
-import { coalesceAlerts, createAlerter, shouldAlert, type AlertEvent } from "./alerts";
+import { armAudioOnFirstGesture, coalesceAlerts, createAlerter, shouldAlert, type AlertEvent } from "./alerts";
 
 const down = (i: number): AlertEvent & { id: number } => ({
   id: i, severity: "critical", kind: "status_change",
@@ -159,5 +159,36 @@ describe("createAlerter", () => {
     expect(notify).not.toHaveBeenCalled();
     expect(beep).not.toHaveBeenCalled();
     expect(setTitle).not.toHaveBeenCalled();
+  });
+});
+
+describe("armAudioOnFirstGesture", () => {
+  const ctx = (state: string) => ({ state }) as AudioContext;
+  const fire = (t: EventTarget, type: string) => t.dispatchEvent(new Event(type));
+
+  test("primes on each gesture type and detaches everything once running", () => {
+    const target = new EventTarget();
+    const prime = vi.fn(() => ctx("running"));
+    armAudioOnFirstGesture(target, prime);
+    fire(target, "pointerup");
+    expect(prime).toHaveBeenCalledTimes(1);
+    for (const type of ["pointerdown", "pointerup", "click", "keydown"]) fire(target, type);
+    expect(prime).toHaveBeenCalledTimes(1);
+  });
+
+  test("stays armed after a prime that returns null or a suspended context", () => {
+    const target = new EventTarget();
+    const prime = vi.fn<() => AudioContext | null>()
+      .mockReturnValueOnce(null)
+      .mockReturnValueOnce(ctx("suspended"))
+      .mockReturnValue(ctx("running"));
+    armAudioOnFirstGesture(target, prime);
+    fire(target, "pointerdown");
+    fire(target, "keydown");
+    expect(prime).toHaveBeenCalledTimes(2);
+    fire(target, "click");
+    expect(prime).toHaveBeenCalledTimes(3);
+    fire(target, "click");
+    expect(prime).toHaveBeenCalledTimes(3);
   });
 });

@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./index.css";
 import App from "./App";
 import { createAlarm } from "@/features/alarm";
-import { createAlerter, primeAudio } from "@/features/alerts";
+import { armAudioOnFirstGesture, createAlerter } from "@/features/alerts";
 import { MonitorProvider } from "./state/MonitorContext";
 import { MuteProvider } from "./state/MuteContext";
 import { applyTheme, readTheme } from "./state/theme";
@@ -14,8 +14,7 @@ applyTheme(readTheme());
 const alarm = createAlarm();
 const alerter = createAlerter({ setTitle: alarm.setNormalTitle });
 // Browsers only allow audio after a gesture: arm it on the first one.
-window.addEventListener("pointerdown", primeAudio, { once: true });
-window.addEventListener("keydown", primeAudio, { once: true });
+armAudioOnFirstGesture(window);
 window.addEventListener("focus", alerter.focus);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) alerter.focus();
