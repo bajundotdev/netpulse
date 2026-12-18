@@ -86,7 +86,7 @@ function InterfacesTable({ device, check }: { device: LiveDevice; check: CheckOu
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-sm font-medium">Interfaces</h3>
         {merged && <span className="text-xs text-muted-foreground">{summarize(merged)}</span>}
-        {merged && <ExportInterfaces deviceId={device.id} selected={shownIndexes} />}
+        {merged && <ExportInterfaces deviceId={device.id} selected={shownIndexes} total={merged.length} />}
       </div>
       {failed && <p role="status" className="text-xs text-amber-600 dark:text-amber-400">Couldn't refresh interfaces</p>}
       {merged && (

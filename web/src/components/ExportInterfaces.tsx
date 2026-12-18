@@ -8,6 +8,7 @@ type What = "changes" | "traffic";
 type Span = "24h" | "7d" | "custom";
 
 const HOUR = 3_600_000;
+const MAX_INDEXES = 500; // the server's limit on if_index values per export
 
 function Radio<T extends string>({
   name,
@@ -31,7 +32,15 @@ function Radio<T extends string>({
 }
 
 // Fragment: the toggle button goes in the section header, the form takes the full row below it.
-export default function ExportInterfaces({ deviceId, selected }: { deviceId: number; selected: number[] }) {
+export default function ExportInterfaces({
+  deviceId,
+  selected,
+  total,
+}: {
+  deviceId: number;
+  selected: number[];
+  total?: number; // how many interfaces the device has; when all are shown no filter is sent
+}) {
   const [open, setOpen] = useState(false);
   const [what, setWhat] = useState<What>("changes");
   const [span, setSpan] = useState<Span>("24h");
@@ -46,9 +55,13 @@ export default function ExportInterfaces({ deviceId, selected }: { deviceId: num
     set(v);
   };
 
-  // "Only the N shown" with N = 0 must never fall back to an unfiltered export.
+  // "Only the N shown" with N = 0 must never fall back to an unfiltered export; when the rows
+  // shown are all the device's interfaces, no if_index is sent (that means all).
+  const everyShown = total !== undefined && selected.length === total;
+  const tooMany = scope === "shown" && !everyShown && selected.length > MAX_INDEXES;
   const build = (at: number): string | undefined => {
     if (scope === "shown" && selected.length === 0) return undefined;
+    if (tooMany) return undefined;
     let range: [Date, Date] | null = null;
     if (span === "custom") {
       const a = new Date(from);
@@ -58,7 +71,7 @@ export default function ExportInterfaces({ deviceId, selected }: { deviceId: num
       range = [new Date(at - (span === "24h" ? 24 : 168) * HOUR), new Date(at)];
     }
     return range
-      ? exportUrl(deviceId, what, range[0], range[1], scope === "shown" ? selected : [])
+      ? exportUrl(deviceId, what, range[0], range[1], scope === "shown" && !everyShown ? selected : [])
       : undefined;
   };
   const href = build(now);
@@ -126,7 +139,7 @@ export default function ExportInterfaces({ deviceId, selected }: { deviceId: num
               onChange={change(setScope)}
             />
           </fieldset>
-          <div>
+          <div className="flex flex-wrap items-center gap-2">
             <a
               href={href}
               download
@@ -143,6 +156,11 @@ export default function ExportInterfaces({ deviceId, selected }: { deviceId: num
             >
               Download
             </a>
+            {tooMany && (
+              <span role="status" className="text-xs text-amber-600 dark:text-amber-400">
+                Narrow the filter to {MAX_INDEXES} interfaces or fewer, or export all
+              </span>
+            )}
           </div>
         </form>
       )}

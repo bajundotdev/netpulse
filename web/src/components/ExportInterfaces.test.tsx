@@ -98,4 +98,26 @@ describe("ExportInterfaces", () => {
     const url = new URL(a.getAttribute("href")!, "http://x");
     expect(url.searchParams.get("end")).toBe(new Date(NOW + 3 * 3600_000).toISOString());
   });
+
+  it("sends no if_index when the rows shown are all of the device's interfaces", async () => {
+    const all = Array.from({ length: 600 }, (_, i) => i + 1);
+    const user = userEvent.setup();
+    render(<ExportInterfaces deviceId={7} selected={all} total={600} />);
+    await user.click(screen.getByRole("button", { name: "Export CSV" }));
+    await user.click(screen.getByRole("radio", { name: "Only the 600 shown" }));
+    expect(new URL(href()!, "http://x").searchParams.getAll("if_index")).toEqual([]);
+    expect(screen.queryByText(/Narrow the filter/)).toBeNull();
+  });
+
+  it("blocks a filtered export of more than 500 interfaces and says why", async () => {
+    const some = Array.from({ length: 501 }, (_, i) => i + 1);
+    const user = userEvent.setup();
+    render(<ExportInterfaces deviceId={7} selected={some} total={600} />);
+    await user.click(screen.getByRole("button", { name: "Export CSV" }));
+    await user.click(screen.getByRole("radio", { name: "Only the 501 shown" }));
+    const a = screen.getByText("Download").closest("a")!;
+    expect(a).toHaveAttribute("aria-disabled", "true");
+    expect(a).not.toHaveAttribute("href");
+    expect(screen.getByText("Narrow the filter to 500 interfaces or fewer, or export all")).toBeInTheDocument();
+  });
 });
