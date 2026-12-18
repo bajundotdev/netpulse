@@ -155,6 +155,7 @@ def create_app(
             prune_task = asyncio.create_task(_prune_hourly(c))
             if start_monitor:
                 try:
+                    # If this fails the recorder starts empty: changes made while stopped go unrecorded.
                     await c.interface_recorder.load()
                 except Exception:
                     log.exception("could not load interface states")

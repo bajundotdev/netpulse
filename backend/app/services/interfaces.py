@@ -54,19 +54,20 @@ class InterfaceRecorder:
         first = device_id not in self._states
         prev = self._states.get(device_id, {})
         states, changes = diff_states(prev, observed, now, device_id in self._restored)
-        self._restored.discard(device_id)
         statuses_same = not changes and prev.keys() == states.keys()
         if not first and statuses_same:
             self._states[device_id] = states
+            self._restored.discard(device_id)
             return
         try:
-            await self._run(self._repo.save_states, device_id, states, now)
-            await self._run(self._repo.add_changes, device_id, changes)
+            await self._run(self._repo.record_observation, device_id, states, changes, now)
         except IntegrityError:
             log.debug("device %s is gone; dropping its interface state", device_id)
             self._states.pop(device_id, None)
+            self._restored.discard(device_id)
             return
         self._states[device_id] = states
+        self._restored.discard(device_id)
 
     async def record_samples(self, device_id: int, samples: list[IfSample], meta: dict) -> None:
         await self._run(self._repo.add_samples, device_id, samples, meta)

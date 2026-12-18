@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy.exc import OperationalError
 
 from app.domain.interfaces import RESTART_NOTE, IfState
 from app.domain.models import CheckType
@@ -79,7 +80,8 @@ async def test_unchanged_result_writes_nothing(repo, run, clock):
     await rec.load()
     await rec.handle(payload(1, ifs(i1="up")))
     calls = []
-    repo.save_states = lambda *a: calls.append(a)
+    for name in ("save_states", "add_changes", "record_observation", "add_samples"):
+        setattr(repo, name, lambda *a, **k: calls.append(a))
     clock.now = T0 + timedelta(seconds=5)
     await rec.handle(payload(1, ifs(i1="up")))
     assert calls == []
@@ -140,10 +142,39 @@ async def test_other_check_types_ignored(repo, run, clock):
     assert repo.load_states() == {}
 
 
-async def test_deleted_device_does_not_crash_and_is_forgotten(repo, run, clock, session_factory, secret_box):
+async def test_deleted_device_does_not_crash_and_is_forgotten(repo, run, clock):
     rec = InterfaceRecorder(repo, run, clock)
     await rec.load()
     await rec.handle(payload(99, ifs(i1="up")))  # no such device: FK failure
     assert repo.load_states() == {}
     await rec.handle(payload(1, ifs(i1="up")))
     assert set(repo.load_states()) == {1}
+
+
+async def test_failed_write_keeps_restart_note_for_retry(repo, run, clock):
+    repo.save_states(1, {1: IfState("Gi1", "up", T0 - timedelta(hours=1))}, T0)
+    rec = InterfaceRecorder(repo, run, clock)
+    await rec.load()
+    real = repo.record_observation
+    attempts = []
+
+    def flaky(*a):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise OperationalError("stmt", {}, Exception("database is locked"))
+        return real(*a)
+
+    repo.record_observation = flaky
+    with pytest.raises(OperationalError):
+        await rec.handle(payload(1, ifs(i1="down")))
+    await rec.handle(payload(1, ifs(i1="down")))
+    [change] = repo.changes(1, None, *WIDE)
+    assert change["note"] == RESTART_NOTE
+
+
+async def test_recorder_without_load_starts_empty(repo, run, clock):
+    repo.save_states(1, {1: IfState("Gi1", "up", T0 - timedelta(hours=1))}, T0)
+    rec = InterfaceRecorder(repo, run, clock)  # load() never ran or failed
+    await rec.handle(payload(1, ifs(i1="down")))
+    assert repo.changes(1, None, *WIDE) == []
+    assert repo.load_states()[1][1].status == "down"

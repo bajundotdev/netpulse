@@ -42,44 +42,61 @@ class InterfaceRepository:
 
     def save_states(self, device_id: int, states: dict[int, IfState], now: datetime) -> None:
         """Make the device's interface rows exactly `states`, keeping stored alias and speed."""
-        updated = _naive_utc(now)
         with self._sf() as s:
-            existing = {
-                r.if_index: r
-                for r in s.scalars(select(InterfaceRow).where(InterfaceRow.device_id == device_id))
-            }
-            for index, row in existing.items():
-                if index not in states:
-                    s.delete(row)
-            for index, st in states.items():
-                row = existing.get(index)
-                if row is None:
-                    s.add(
-                        InterfaceRow(
-                            device_id=device_id, if_index=index, name=st.name, status=st.status,
-                            status_since=_naive_utc(st.since), updated_at=updated,
-                        )
-                    )
-                else:
-                    row.name = st.name
-                    row.status = st.status
-                    row.status_since = _naive_utc(st.since)
-                    row.updated_at = updated
+            self._save_states(s, device_id, states, now)
             s.commit()
+
+    def record_observation(
+        self, device_id: int, states: dict[int, IfState], changes: list[IfChange], now: datetime
+    ) -> None:
+        """save_states and add_changes in one transaction: both land or neither."""
+        with self._sf() as s:
+            self._save_states(s, device_id, states, now)
+            self._add_changes(s, device_id, changes)
+            s.commit()
+
+    @staticmethod
+    def _save_states(s, device_id: int, states: dict[int, IfState], now: datetime) -> None:
+        updated = _naive_utc(now)
+        existing = {
+            r.if_index: r
+            for r in s.scalars(select(InterfaceRow).where(InterfaceRow.device_id == device_id))
+        }
+        for index, row in existing.items():
+            if index not in states:
+                s.delete(row)
+        for index, st in states.items():
+            row = existing.get(index)
+            if row is None:
+                s.add(
+                    InterfaceRow(
+                        device_id=device_id, if_index=index, name=st.name, status=st.status,
+                        status_since=_naive_utc(st.since), updated_at=updated,
+                    )
+                )
+            else:
+                row.name = st.name
+                row.status = st.status
+                row.status_since = _naive_utc(st.since)
+                row.updated_at = updated
 
     def add_changes(self, device_id: int, changes: list[IfChange]) -> None:
         if not changes:
             return
         with self._sf() as s:
-            s.add_all(
-                InterfaceChangeRow(
-                    device_id=device_id, if_index=c.if_index, name=c.name, ts=_naive_utc(c.ts),
-                    from_status=c.from_status, to_status=c.to_status,
-                    duration_prev_s=c.duration_prev_s, note=c.note,
-                )
-                for c in changes
-            )
+            self._add_changes(s, device_id, changes)
             s.commit()
+
+    @staticmethod
+    def _add_changes(s, device_id: int, changes: list[IfChange]) -> None:
+        s.add_all(
+            InterfaceChangeRow(
+                device_id=device_id, if_index=c.if_index, name=c.name, ts=_naive_utc(c.ts),
+                from_status=c.from_status, to_status=c.to_status,
+                duration_prev_s=c.duration_prev_s, note=c.note,
+            )
+            for c in changes
+        )
 
     def add_samples(
         self,

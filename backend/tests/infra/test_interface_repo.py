@@ -181,3 +181,19 @@ def test_existing_database_gains_tables(tmp_path):
             assert s.execute(text("SELECT name FROM devices")).scalar() == "DC01"
     finally:
         factory.kw["bind"].dispose()
+
+
+def test_record_observation_is_atomic(repo):
+    states = {1: IfState("Gi1", "down", T)}
+    bad = [change(1, at(0)), IfChange(2, "Gi2", at(0), "up", "down", None, None)]
+    bad[1] = None  # makes the change insert fail inside the transaction
+    with pytest.raises(Exception):
+        repo.record_observation(1, states, bad, T)
+    assert repo.load_states() == {}
+    assert repo.changes(1, None, at(-1), at(1)) == []
+
+
+def test_record_observation_saves_both(repo):
+    repo.record_observation(1, {1: IfState("Gi1", "down", T)}, [change(1, at(0))], T)
+    assert repo.load_states()[1][1].status == "down"
+    assert len(repo.changes(1, None, at(-1), at(1))) == 1
