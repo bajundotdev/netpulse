@@ -17,6 +17,12 @@ _IF_STATUS = {
 _ADMIN_STATUS = {1: "up", 2: "down", 3: "testing"}
 
 
+def if_status(oper_raw: Any, admin_raw: Any = 1) -> tuple[str, str]:
+    """(admin, status) words for an interface; admin down shows as "disabled"."""
+    admin = _ADMIN_STATUS.get(admin_raw, "unknown")
+    return admin, "disabled" if admin == "down" else _IF_STATUS.get(oper_raw, "unknown")
+
+
 def _failure(check_type: CheckType, label: str, e: Exception, started: float) -> CheckResult:
     text = str(e) or type(e).__name__
     return CheckResult(
@@ -59,8 +65,7 @@ class SnmpIfChecker:
         for oid, raw in statuses.items():
             index = int(oid.rsplit(".", 1)[1])
             name = str(descrs.get(f"{IF_DESCR}.{index}", f"if{index}"))
-            admin = _ADMIN_STATUS.get(admins.get(f"{IF_ADMIN_STATUS}.{index}", 1), "unknown")
-            status = "disabled" if admin == "down" else _IF_STATUS.get(raw, "unknown")
+            admin, status = if_status(raw, admins.get(f"{IF_ADMIN_STATUS}.{index}", 1))
             value[index] = {"name": name, "status": status, "admin": admin}
         # Every interface is reported; only the watched ones decide ok/reason.
         down = [

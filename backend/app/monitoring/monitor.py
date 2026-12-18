@@ -22,6 +22,7 @@ from app.monitoring.checkers.http import check_error_reason
 from app.monitoring.factory import CheckerFactory
 from app.monitoring.resolve import ResolveError, resolve_host
 from app.monitoring.status_store import StatusStore
+from app.monitoring.traffic import TrafficSampler
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +44,7 @@ class Monitor:
         restart_delay_s: float = 5.0,
         stagger_s: float = 1.0,
         tracker: ChangeTracker | None = None,
+        sampler: TrafficSampler | None = None,
     ) -> None:
         self._factory = factory
         self._store = store
@@ -52,6 +54,7 @@ class Monitor:
         self._restart_delay_s = restart_delay_s
         self._stagger_s = stagger_s
         self._tracker = tracker or ChangeTracker()
+        self._sampler = sampler
         self._tasks: dict[int, asyncio.Task] = {}
         self._generation: dict[int, int] = {}
         # Each device's last real status from before a restart; consulted once, at its first change.
@@ -74,8 +77,12 @@ class Monitor:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if self._sampler is not None:
+            await self._sampler.stop()
 
     async def upsert(self, device: DeviceConfig) -> None:
+        if self._sampler is not None:
+            await self._sampler.upsert(device)
         # Swap synchronously (no await between pop and store) so concurrent calls cannot orphan a task.
         old = self._tasks.pop(device.id, None)
         if old is not None:
@@ -114,6 +121,8 @@ class Monitor:
         self._tracker.forget(device_id)
         self._store.remove(device_id)
         await self._reap(old)
+        if self._sampler is not None:
+            await self._sampler.remove(device_id)
 
     @staticmethod
     async def _reap(task: asyncio.Task | None) -> None:

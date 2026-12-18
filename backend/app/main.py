@@ -36,6 +36,7 @@ from app.monitoring.factory import CheckerFactory, default_factory
 from app.monitoring.monitor import Monitor
 from app.monitoring.snmp_client import PysnmpClient
 from app.monitoring.status_store import StatusStore
+from app.monitoring.traffic import TrafficSampler
 from app.services.devices import DeviceService, ValidationFailed
 from app.services.events import EventLogWriter, EventService
 from app.services.history import HistoryService, HistoryWriter
@@ -94,7 +95,13 @@ def _build_container(settings: Settings, factory: CheckerFactory | None) -> Cont
 
     snmp_client = PysnmpClient()
     http_pool = HttpClientPool()
-    monitor = Monitor(factory or default_factory(snmp_client, http_pool, CertReader()), store, bus)
+    sampler = TrafficSampler(snmp_client, interface_recorder.record_samples)
+    monitor = Monitor(
+        factory or default_factory(snmp_client, http_pool, CertReader()),
+        store,
+        bus,
+        sampler=sampler,
+    )
     return Container(
         settings=settings,
         session_factory=session_factory,

@@ -17,14 +17,22 @@ import httpx2 as httpx
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.config import Settings  # noqa: E402
-from app.domain.models import CheckResult, CheckType  # noqa: E402
+from app.domain.models import (  # noqa: E402
+    CheckConfig,
+    CheckResult,
+    CheckType,
+    DeviceConfig,
+    SnmpSettings,
+)
 from app.main import create_app  # noqa: E402
 from app.monitoring.factory import CheckerFactory  # noqa: E402
+from app.monitoring.traffic import IF_HC_IN, IF_HC_OUT, IF_OPER_STATUS, TrafficSampler  # noqa: E402
 
 DEVICES = 50
 INTERVAL_S = 5
 BUDGET_PCT = 5.0
 CHECK_DELAY_S = 0.02
+INTERFACES = 24
 
 
 class FakeChecker:
@@ -45,12 +53,46 @@ def fake_factory() -> CheckerFactory:
     return factory
 
 
+class FakeSnmpClient:
+    """No network: every device has INTERFACES up ports with growing 64-bit counters."""
+
+    def __init__(self) -> None:
+        self._octets = 0
+
+    async def get(self, host, settings, oids, timeout_ms):
+        await asyncio.sleep(0.002)
+        return {o: 1000 for o in oids}
+
+    async def walk(self, host, settings, base_oid, timeout_ms):
+        await asyncio.sleep(0.002)
+        self._octets += 1_000_000
+        if base_oid == IF_OPER_STATUS:
+            value = 1
+        elif base_oid in (IF_HC_IN, IF_HC_OUT):
+            value = self._octets
+        else:
+            return {}
+        return {f"{base_oid}.{i}": value for i in range(1, INTERFACES + 1)}
+
+
 async def run(duration_s: float) -> float:
     with tempfile.TemporaryDirectory() as tmp:
         app = create_app(Settings(data_dir=Path(tmp)), factory=fake_factory())
         async with app.router.lifespan_context(app):
+            # Per-minute traffic samplers for the same 50 devices, on a fake SNMP client.
+            container = app.state.container
+            sampler = TrafficSampler(FakeSnmpClient(), container.interface_recorder.record_samples)
+            container.monitor._sampler = sampler
+            for i in range(DEVICES):
+                await sampler.upsert(
+                    DeviceConfig(
+                        id=1000 + i, name=f"snmp-{i:02d}", host=f"10.9.0.{i + 1}",
+                        snmp=SnmpSettings("v2c", community="public"),
+                        checks=(CheckConfig(None, CheckType.SNMP_IF, {}),),
+                    )
+                )
             transport = httpx.ASGITransport(app=app)
-            async with httpx.AsyncClient(transport=transport, base_url="http://perf") as api:
+            async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as api:
                 for i in range(DEVICES):
                     r = await api.post(
                         "/api/devices",
