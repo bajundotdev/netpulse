@@ -73,6 +73,8 @@ class SnmpIfChecker:
             for i, v in value.items()
             if self._watched is not None and i in self._watched and v["status"] != "up"
         ]
+        # A watched port that is not in the walk (module pulled, renumbered) is a failure too.
+        down += [f"if{i} missing" for i in self._watched or () if i not in value]
         return CheckResult(
             CheckType.SNMP_IF, label, not down, latency_ms=_ms(started),
             reason=", ".join(down) or None, value=value,

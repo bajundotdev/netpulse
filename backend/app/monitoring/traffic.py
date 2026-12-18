@@ -154,6 +154,7 @@ class TrafficSampler:
     ) -> tuple[CounterRead, dict[int, tuple[str, str | None, int | None]]]:
         assert device.snmp is not None
         settings, timeout_ms = device.snmp, device.timeout_ms
+        ts = self._clock()  # stamped before the walks so a slow read does not skew the rates
 
         async def walk(base: str) -> dict[int, Any]:
             try:
@@ -187,7 +188,6 @@ class TrafficSampler:
         else:
             col[IF_IN], col[IF_OUT] = {}, {}
 
-        ts = self._clock()
         rows: dict[int, IfCounters] = {}
         meta: dict[int, tuple[str, str | None, int | None]] = {}
         for index, oper in col[IF_OPER_STATUS].items():

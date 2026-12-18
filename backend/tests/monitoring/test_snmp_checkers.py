@@ -74,6 +74,15 @@ async def test_if_checker_reports_all_interfaces_but_judges_only_watched():
     assert not r.ok and r.reason == "Gi1/0/1 down" and set(r.value) == {1, 2}
 
 
+async def test_if_checker_fails_when_a_watched_index_is_missing():
+    client = iface_client({1: 1, 2: 1})
+    r = await SnmpIfChecker(S, client, [1, 7]).check("h", 500)
+    assert not r.ok and r.reason == "if7 missing" and set(r.value) == {1, 2}
+    client = iface_client({1: 2, 2: 1})
+    r = await SnmpIfChecker(S, client, [1, 7, 8]).check("h", 500)
+    assert r.reason == "Gi1/0/1 down, if7 missing, if8 missing"
+
+
 async def test_if_checker_walks_all_three_columns_concurrently():
     started = []
 

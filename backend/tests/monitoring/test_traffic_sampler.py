@@ -387,3 +387,17 @@ async def test_monitor_remove_with_running_check_task_removes_sampler_first():
     await mon.remove(1)
     assert task.done() and order == [("sampler_remove", True)]
     await mon.stop()
+
+
+async def test_read_time_is_stamped_before_the_walks():
+    class SlowClient(FakeClient):
+        async def walk(self, host, settings, base_oid, timeout_ms):
+            clock.advance(30)  # a slow walk must not move the read's timestamp
+            return await super().walk(host, settings, base_oid, timeout_ms)
+
+    client = SlowClient(walks(1_000_000, 2_000_000), uptime=1000)
+    sampler, sink, clock = build(client)
+    start = clock.now
+    dev = make_device()
+    await sampler.sample_once(dev, "h")
+    assert sampler._prev[dev.id].ts == start

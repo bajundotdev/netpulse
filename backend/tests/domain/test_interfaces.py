@@ -185,6 +185,19 @@ def test_rates_skip_hc_rate_above_line_speed():
     assert [s.if_index for s in rates(prev, cur)] == [2]
 
 
+def test_rates_hc_rate_slightly_above_line_speed_is_kept():
+    # 3 % over 1 Gbit/s for 60 s: read-time jitter, not a glitch
+    prev = read(T0, 0, i1=counters())
+    cur = read(T0 + timedelta(seconds=60), 6000, i1=counters(in_octets=7_725_000_000))
+    assert [s.if_index for s in rates(prev, cur)] == [1]
+
+
+def test_rates_hc_rate_well_above_line_speed_is_dropped():
+    prev = read(T0, 0, i1=counters())
+    cur = read(T0 + timedelta(seconds=60), 6000, i1=counters(in_octets=8_250_000_000))
+    assert rates(prev, cur) == []
+
+
 def test_rates_hc_rate_above_unknown_speed_is_kept():
     prev = read(T0, 0, i1=counters(speed_bps=None))
     cur = read(T0 + timedelta(seconds=60), 6000, i1=counters(speed_bps=None, in_octets=10**12))

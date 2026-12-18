@@ -345,3 +345,18 @@ def test_export_if_index_cap(client):
     assert client.get(url, params=ok).status_code == 200
     bad = {**window(now, what="changes"), "if_index": list(range(501))}
     assert client.get(url, params=bad).status_code == 422
+
+
+def test_deleting_a_device_clears_the_recorders_state(settings):
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+    from tests.api.conftest import fake_factory
+
+    with TestClient(create_app(settings, factory=fake_factory(), start_monitor=False),
+                    base_url="http://localhost") as c:
+        dev = c.post("/api/devices", json={"name": "sw", "host": "10.0.0.1"}).json()
+        recorder = c.app.state.container.interface_recorder
+        recorder._states[dev["id"]] = {}
+        assert c.delete(f"/api/devices/{dev['id']}").status_code in (200, 204)
+        assert dev["id"] not in recorder._states

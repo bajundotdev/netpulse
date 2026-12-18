@@ -178,3 +178,24 @@ async def test_recorder_without_load_starts_empty(repo, run, clock):
     await rec.handle(payload(1, ifs(i1="down")))
     assert repo.changes(1, None, *WIDE) == []
     assert repo.load_states()[1][1].status == "down"
+
+
+@pytest.mark.parametrize("change", ["deleted", "created"])
+async def test_device_change_drops_recorder_state_for_a_reused_id(repo, run, clock, change):
+    rec = InterfaceRecorder(repo, run, clock)
+    await rec.load()
+    await rec.handle(payload(1, ifs(i1="up")))
+    assert 1 in rec._states
+    await rec.on_device_change({"device_id": 1, "change": change})
+    assert 1 not in rec._states and 1 not in rec._restored
+    repo.save_states(1, {}, T0)  # the new device's rows start empty
+    await rec.handle(payload(1, ifs(i1="up")))  # identical result must still be stored
+    assert 1 in rec._states and repo.load_states()[1][1].status == "up"
+
+
+async def test_device_update_keeps_recorder_state(repo, run, clock):
+    rec = InterfaceRecorder(repo, run, clock)
+    await rec.load()
+    await rec.handle(payload(1, ifs(i1="up")))
+    await rec.on_device_change({"device_id": 1, "change": "updated"})
+    assert 1 in rec._states

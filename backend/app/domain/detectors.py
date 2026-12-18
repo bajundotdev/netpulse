@@ -97,7 +97,11 @@ class ChangeTracker:
             return []
 
         if check.type is CheckType.SNMP_IF:
-            current = {i: v["status"] for i, v in result.value.items()}
+            # Watched interfaces alone raise events; with none chosen every port is watched.
+            watched = check.params.get("if_indexes")
+            current = {
+                i: v["status"] for i, v in result.value.items() if not watched or i in watched
+            }
             self._state[key] = current
             events = []
             for index, status in current.items():

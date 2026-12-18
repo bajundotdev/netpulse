@@ -96,6 +96,7 @@ def _build_container(
     bus.subscribe("status", history_writer.handle)
     interface_recorder = InterfaceRecorder(interface_repo, db)
     bus.subscribe("result", interface_recorder.handle)
+    bus.subscribe("devices", interface_recorder.on_device_change)
     broadcaster = SseBroadcaster()
     for topic in ("status", "result", "event", "devices"):
         bus.subscribe(topic, partial(broadcaster.handle, topic))

@@ -50,6 +50,12 @@ class InterfaceRecorder:
         self._states = await self._run(self._repo.load_states)
         self._restored = set(self._states)
 
+    async def on_device_change(self, payload: dict) -> None:
+        """Forget a device's state when its id may be reused (SQLite reuses the highest id)."""
+        if payload.get("change") in ("deleted", "created"):
+            self._states.pop(payload["device_id"], None)
+            self._restored.discard(payload["device_id"])
+
     async def handle(self, payload: dict) -> None:
         for result in payload.get("results", ()):
             if _is_interfaces(result) and isinstance(result.get("value"), dict):

@@ -189,3 +189,23 @@ def test_cert_threshold_comes_from_configs_not_from_the_results_seen():
     assert t.observe_certs(1, "STS", [(liveness, cert_res(20, liveness))], [explicit, other_host]) == []
     # without configs the liveness result alone falls back to the default threshold
     assert len(ChangeTracker().observe_certs(1, "STS", [(liveness, cert_res(14, liveness))])) == 1
+
+
+def ifs2(**status) -> dict:
+    return {int(k[1:]): {"name": f"Gi{k[1:]}", "status": v} for k, v in status.items()}
+
+
+def test_unwatched_interface_change_writes_no_event():
+    watched = CheckConfig(2, CheckType.SNMP_IF, {"if_indexes": [3]})
+    t = ChangeTracker()
+    t.observe(1, "sw", watched, res(watched, "interfaces", ifs2(i2="up", i3="up")))
+    assert t.observe(1, "sw", watched, res(watched, "interfaces", ifs2(i2="down", i3="up"))) == []
+    [ev] = t.observe(1, "sw", watched, res(watched, "interfaces", ifs2(i2="down", i3="down"), ok=False))
+    assert ev.message == "sw Gi3 down"
+
+
+def test_no_if_indexes_watches_every_interface():
+    t = ChangeTracker()
+    t.observe(1, "sw", IFACES, res(IFACES, "interfaces", ifs2(i2="up")))
+    [ev] = t.observe(1, "sw", IFACES, res(IFACES, "interfaces", ifs2(i2="down")))
+    assert ev.message == "sw Gi2 down"

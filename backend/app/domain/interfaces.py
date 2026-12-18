@@ -9,6 +9,7 @@ from datetime import datetime
 RESTART_NOTE = "changed while NetPulse was stopped"
 
 MAX_ELAPSED_S = 150.0
+SPEED_TOLERANCE = 1.05  # a 64-bit rate up to 5 % over line speed is read-time jitter, kept
 _WRAP_32 = 2**32
 _CSV_FORMULA_LEADERS = ("=", "+", "-", "@", "\t", "\r")
 
@@ -152,8 +153,8 @@ def rates(prev: CounterRead | None, cur: CounterRead) -> list[IfSample]:
         if any(e < 0 for e in errs):
             continue
         in_bps, out_bps = d_in * 8 / elapsed, d_out * 8 / elapsed
-        if now.hc and now.speed_bps and max(in_bps, out_bps) > now.speed_bps:
-            continue  # 64-bit counter cannot wrap: a rate above line speed is a glitch
+        if now.hc and now.speed_bps and max(in_bps, out_bps) > now.speed_bps * SPEED_TOLERANCE:
+            continue  # 64-bit counter cannot wrap: a rate well above line speed is a glitch
         if before.status != "up" and now.status != "up" and not d_in and not d_out and not any(errs):
             continue
         samples.append(
