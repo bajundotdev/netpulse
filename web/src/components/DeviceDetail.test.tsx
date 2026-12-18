@@ -55,7 +55,7 @@ afterEach(() => vi.restoreAllMocks());
 describe("DeviceDetail", () => {
   it("detail shows Mute alarm for a Down device", () => {
     const { dialog } = setup();
-    expect(within(dialog).getByRole("button", { name: "Mute alarm" })).toHaveAttribute("aria-pressed", "false");
+    expect(within(dialog).getByRole("button", { name: "Mute alarm" })).not.toHaveAttribute("aria-pressed");
   });
 
   it("detail has no Mute alarm when the device is not Down", () => {

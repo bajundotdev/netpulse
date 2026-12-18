@@ -242,8 +242,8 @@ From `web/`, run `npm run build`. Then start the backend **without** `NETPULSE_D
    While a device is down the alarm repeats: a beep every 15 s and a flashing tab title
    (`⚠ 1 down – NetPulse`). The **Sound** button silences the beep for every device (the
    title keeps flashing). **Mute alarm** on a down device's card, list row or Details
-   window silences just that one until it recovers. Mutes are kept per browser. The first
-   click or key press on the page arms the sound.
+   window silences just that one until it recovers; mutes are kept per browser and through a
+   NetPulse restart. The first click, tap or key press on the page arms the sound.
 6. For a switch with the SNMP *interfaces* check on, open **Details**. The **Interfaces**
    section lists every port with its name, description, status (Up, Down, Disabled when
    an admin has shut it, or the switch's own word such as testing), speed, current

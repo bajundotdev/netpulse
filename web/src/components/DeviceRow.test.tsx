@@ -136,6 +136,6 @@ describe("DeviceRow mute", () => {
     expect(screen.getByRole("button", { name: /dc01/ })).not.toContainElement(mute);
     await userEvent.click(mute);
     expect(onToggle).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Unmute alarm" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Unmute alarm" })).toHaveAttribute("data-variant", "secondary");
   });
 });

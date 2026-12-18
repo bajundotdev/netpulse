@@ -30,7 +30,7 @@ Today NetPulse beeps once when a device goes down (and once on recovery). If nob
 - One repeating timer: while the set is non-empty, beep every 15 s (if Sound is on) — the immediate beep on the DOWN event stays as today, so the first repeat comes 15 s later. Stop the timer when the set empties.
 - Title: while the set is non-empty, alternate every 1 s between `⚠ N down – NetPulse` (N = size of the set) and `NetPulse`; when it empties, restore the normal title (`NetPulse`, or the existing `(n) …` unseen-count title while the tab is hidden). Focusing the tab no longer stops the flashing while devices are still ringing.
 - Mutes live in `localStorage` (`netpulse.muted`, a JSON list of ids), read defensively like the Sound setting, and sync between tabs through the `storage` event.
-- The Mute button shows only while the device is Down; it is a toggle (`aria-pressed`, label "Mute alarm" / "Unmute alarm"). On cards and rows it must not open the detail window when clicked, and must not be nested inside another interactive element (accessibility).
+- The Mute button shows only while the device is Down. It is an action button whose label says what it will do (Mute alarm / Unmute alarm); no aria-pressed. On cards and rows it must not open the detail window when clicked, and must not be nested inside another interactive element (accessibility).
 - Keep it in the main bundle only if small; main JS stays ≤ 127 kB gzip (108.32 kB now).
 - No backend change.
 

@@ -76,7 +76,7 @@ describe("DeviceCard mute", () => {
     expect(screen.getByRole("button", { name: /dc01/ })).not.toContainElement(mute);
     await userEvent.click(mute);
     expect(onOpen).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Unmute alarm" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Unmute alarm" })).toHaveAttribute("data-variant", "secondary");
   });
 
   it("shows no mute button while the device is not Down", () => {

@@ -17,10 +17,12 @@ describe("MuteButton", () => {
   it("toggles mute", async () => {
     render(<MuteButton device={dev("DOWN")} />);
     const btn = screen.getByRole("button", { name: "Mute alarm" });
-    expect(btn).toHaveAttribute("aria-pressed", "false");
+    expect(btn).not.toHaveAttribute("aria-pressed");
+    expect(btn).toHaveAttribute("data-variant", "outline");
     await userEvent.click(btn);
     const after = screen.getByRole("button", { name: "Unmute alarm" });
-    expect(after).toHaveAttribute("aria-pressed", "true");
+    expect(after).not.toHaveAttribute("aria-pressed");
+    expect(after).toHaveAttribute("data-variant", "secondary");
   });
 
   it("shows the label as text unless compact", () => {

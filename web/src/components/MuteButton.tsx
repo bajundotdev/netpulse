@@ -15,7 +15,6 @@ export default function MuteButton({ device, compact = false }: Props) {
       type="button"
       size={compact ? "icon-sm" : "default"}
       variant={muted ? "secondary" : "outline"}
-      aria-pressed={muted}
       aria-label={compact ? label : undefined}
       title={compact ? label : undefined}
       onClick={(e) => {
