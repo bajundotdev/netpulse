@@ -60,9 +60,23 @@ describe("createAlarm", () => {
   test("focus resets the normal title but flashing continues", () => {
     const { alarm, last } = setup();
     alarm.update(1);
-    alarm.setNormalTitle("NetPulse");
     vi.advanceTimersByTime(1000);
     expect(last()).toBe(WARN(1));
+    alarm.setNormalTitle("NetPulse"); // focus, while the warning shows
+    vi.advanceTimersByTime(1000);
+    expect(last()).toBe("NetPulse");
+    vi.advanceTimersByTime(1000);
+    expect(last()).toBe(WARN(1));
+  });
+
+  test("a new normal title is used by the next off phase", () => {
+    const { alarm, last } = setup();
+    alarm.update(1);
+    alarm.setNormalTitle("(1) x – NetPulse");
+    vi.advanceTimersByTime(1000);
+    expect(last()).toBe(WARN(1));
+    vi.advanceTimersByTime(1000);
+    expect(last()).toBe("(1) x – NetPulse");
   });
 
   test("setNormalTitle while idle applies at once", () => {

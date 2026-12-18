@@ -56,6 +56,7 @@ beforeEach(() => {
     events: [],
     connected: true,
     stale: false,
+    loaded: true,
     loadError: null,
   };
   for (const f of [deleteDevice, createDevice, updateDevice, dispatch, reload]) f.mockReset().mockResolvedValue(undefined);

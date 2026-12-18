@@ -20,6 +20,11 @@ const snap = (devices: DeviceOut[], statuses: DeviceStatusOut[], events: EventOu
   monitorReducer(initialState, { type: "SNAPSHOT", devices, statuses, events });
 
 describe("monitorReducer", () => {
+  test("SNAPSHOT sets loaded", () => {
+    expect(initialState.loaded).toBe(false);
+    expect(snap([cfg(1)], [st(1)]).loaded).toBe(true);
+  });
+
   test("SNAPSHOT replaces devices and events", () => {
     const a: MonitorAction = { type: "SNAPSHOT", devices: [cfg(1)], statuses: [st(1)], events: [ev(1)] };
     const s1 = monitorReducer(initialState, a);

@@ -145,6 +145,8 @@ export interface MonitorState {
   // The stream has been down long enough that the shown statuses cannot be trusted.
   stale: boolean;
   loadError: string | null;
+  // The first snapshot has arrived; before that, an empty device list means nothing.
+  loaded: boolean;
 }
 
 // Payload of the "status" stream message.

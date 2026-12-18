@@ -44,6 +44,7 @@ beforeEach(() => {
     ],
     connected: true,
     stale: false,
+    loaded: true,
     loadError: null,
   };
 });

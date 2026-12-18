@@ -6,6 +6,7 @@ const MAX_LATENCY = 60;
 // stale: the stream has been down long enough that the shown statuses cannot be trusted.
 export const initialState: MonitorState = {
   devices: {}, order: [], events: [], connected: false, stale: false, loadError: null,
+  loaded: false,
 };
 
 function patchDevice(state: MonitorState, id: number, patch: Partial<LiveDevice>): MonitorState {
@@ -40,6 +41,7 @@ function snapshot(state: MonitorState, { devices, statuses, events }: SnapshotDa
     order: devices.map((d) => d.id),
     events: events.slice(0, MAX_EVENTS),
     loadError: null,
+    loaded: true,
   };
 }
 

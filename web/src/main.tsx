@@ -5,6 +5,7 @@ import App from "./App";
 import { createAlarm } from "@/features/alarm";
 import { createAlerter, primeAudio } from "@/features/alerts";
 import { MonitorProvider } from "./state/MonitorContext";
+import { MuteProvider } from "./state/MuteContext";
 import { applyTheme, readTheme } from "./state/theme";
 
 // Before the first render, so a stored dark choice never flashes light.
@@ -26,7 +27,9 @@ if (!rootElement) throw new Error("Missing #root element");
 createRoot(rootElement).render(
   <StrictMode>
     <MonitorProvider onEvent={alerter.push}>
-      <App />
+      <MuteProvider onRinging={alarm.update}>
+        <App />
+      </MuteProvider>
     </MonitorProvider>
   </StrictMode>,
 );
