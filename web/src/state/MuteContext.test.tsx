@@ -11,10 +11,10 @@ vi.mock("@/state/MonitorContext", () => ({
 }));
 
 const dev = (id: number, status: DeviceStatus) => ({ id, status }) as LiveDevice;
-const mk = (list: [number, DeviceStatus][], loaded = true): MonitorState => ({
+const mk = (list: [number, DeviceStatus][], loaded = true, stale = false): MonitorState => ({
   devices: Object.fromEntries(list.map(([id, s]) => [id, dev(id, s)])),
   order: list.map(([id]) => id),
-  events: [], connected: true, stale: false, loadError: null, loaded,
+  events: [], connected: true, stale, loadError: null, loaded,
 });
 
 let api: ReturnType<typeof useMutes>;
@@ -66,13 +66,46 @@ describe("MuteProvider", () => {
 
   test("drops the mute of a deleted device", () => {
     localStorage.setItem(MUTED_KEY, "[1]");
-    current = mk([[1, "DOWN"]]);
+    current = mk([[1, "DOWN"], [2, "DOWN"]]);
     const onRinging = vi.fn();
     const { rerender } = mount(onRinging);
+    expect(onRinging).toHaveBeenLastCalledWith(1);
     current = mk([]);
     rerender();
     expect(stored()).toEqual([]);
+    expect(api.isMuted(1)).toBe(false);
     expect(onRinging).toHaveBeenLastCalledWith(0);
+  });
+
+  test("keeps the mute through a server restart (UNKNOWN, then DOWN again)", () => {
+    localStorage.setItem(MUTED_KEY, "[1]");
+    current = mk([[1, "DOWN"]]);
+    const onRinging = vi.fn();
+    const { rerender } = mount(onRinging);
+    current = mk([[1, "UNKNOWN"]]);
+    rerender();
+    expect(stored()).toEqual([1]);
+    current = mk([[1, "DOWN"]]);
+    rerender();
+    expect(api.isMuted(1)).toBe(true);
+    expect(onRinging).toHaveBeenLastCalledWith(0);
+  });
+
+  test("does not prune while the stream is stale", () => {
+    localStorage.setItem(MUTED_KEY, "[1]");
+    current = mk([[1, "UP"]], true, true);
+    mount(vi.fn());
+    expect(stored()).toEqual([1]);
+    expect(api.isMuted(1)).toBe(true);
+  });
+
+  test("toggling persists the mute", () => {
+    current = mk([[1, "DOWN"]]);
+    mount(vi.fn());
+    act(() => api.toggle(1));
+    expect(stored()).toEqual([1]);
+    act(() => api.toggle(1));
+    expect(stored()).toEqual([]);
   });
 
   test("keeps mutes until the first snapshot", () => {

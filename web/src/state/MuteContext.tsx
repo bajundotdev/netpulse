@@ -22,7 +22,6 @@ export function MuteProvider({ children, onRinging }: MuteProviderProps) {
     setMuted((prev) => {
       const next = new Set(prev);
       if (!next.delete(id)) next.add(id);
-      writeMuted(next);
       return next;
     });
   }, []);
@@ -36,10 +35,15 @@ export function MuteProvider({ children, onRinging }: MuteProviderProps) {
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  // A mute lasts for one outage. Not before the first snapshot: until then no device is known.
+  // A mute lasts for one outage. Not before the first snapshot (no device is known) and not while
+  // the stream is stale (statuses can't be trusted). UNKNOWN keeps it: after a server restart every
+  // device is UNKNOWN until its first check, and a restart is not a new outage.
   // Adjusted during render (React re-renders at once), then saved by the effect below.
-  if (state.loaded) {
-    const keep = [...muted].filter((id) => state.devices[id]?.status === "DOWN");
+  if (state.loaded && !state.stale) {
+    const keep = [...muted].filter((id) => {
+      const status = state.devices[id]?.status;
+      return status === "DOWN" || status === "UNKNOWN";
+    });
     if (keep.length !== muted.size) setMuted(new Set(keep));
   }
   useEffect(() => {
