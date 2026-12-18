@@ -13,6 +13,7 @@ const { deleteDevice, testDevice, updateDevice, dispatch, reload } = vi.hoisted(
 }));
 
 vi.mock("@/api/client", () => ({ deleteDevice, testDevice, updateDevice, listInterfaces: vi.fn().mockResolvedValue([]) }));
+vi.mock("@/state/MuteContext", async () => await import("@/test/mockMutes"));
 vi.mock("@/state/MonitorContext", () => ({ useMonitor: () => ({ state: {}, dispatch, reload }) }));
 
 const device: LiveDevice = {
@@ -52,6 +53,16 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("DeviceDetail", () => {
+  it("detail shows Mute alarm for a Down device", () => {
+    const { dialog } = setup();
+    expect(within(dialog).getByRole("button", { name: "Mute alarm" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("detail has no Mute alarm when the device is not Down", () => {
+    const { dialog } = setup({ device: { ...device, status: "UP" } });
+    expect(within(dialog).queryByRole("button", { name: /mute alarm/i })).not.toBeInTheDocument();
+  });
+
   it("shows the device facts and latest results", () => {
     const { dialog } = setup();
     expect(within(dialog).getByRole("heading", { name: /dc01/ })).toBeInTheDocument();

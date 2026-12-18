@@ -1,6 +1,7 @@
 import { Check, ChevronRight, CircleQuestionMark, Pause, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import KindIcon from "./KindIcon";
 import HttpChips from "./HttpChips";
+import MuteButton from "./MuteButton";
 import PortChips from "./PortChips";
 import StatusBadge from "./StatusBadge";
 import StatusStrip from "./StatusStrip";
@@ -56,9 +57,10 @@ export default function DeviceRow({ device, history, range, now, expanded, onTog
 
   return (
     <li>
+      <div className="flex items-center">
       <button
         type="button"
-        className="flex w-full cursor-pointer items-center gap-3 px-3 py-2 text-left outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 px-3 py-2 text-left outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         aria-expanded={expanded}
         aria-controls={bodyId}
         onClick={() => onToggle(device.id)}
@@ -81,6 +83,10 @@ export default function DeviceRow({ device, history, range, now, expanded, onTog
           {STATUS_WORDS[device.status] ?? "Unknown"}
         </StatusBadge>
       </button>
+      <div className="shrink-0 pr-3">
+        <MuteButton device={device} compact />
+      </div>
+      </div>
       {expanded && (
         <div id={bodyId} className="px-3 pb-3">
           {slots && history ? (

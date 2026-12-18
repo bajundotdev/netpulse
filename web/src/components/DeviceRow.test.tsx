@@ -5,6 +5,8 @@ import DeviceList from "./DeviceList";
 import DeviceRow from "./DeviceRow";
 import type { HistoryOut, LiveDevice } from "@/types";
 
+vi.mock("@/state/MuteContext", async () => await import("@/test/mockMutes"));
+
 const NOW = Date.parse("2026-01-01T12:00:00Z");
 
 function device(over: Partial<LiveDevice> = {}): LiveDevice {
@@ -124,5 +126,16 @@ describe("DeviceList", () => {
   it("explains an empty list", () => {
     render(<DeviceList devices={[]} history={null} range="24h" now={NOW} onOpen={vi.fn()} />);
     expect(screen.getByText(/No devices yet/)).toBeInTheDocument();
+  });
+});
+
+describe("DeviceRow mute", () => {
+  it("row mute does not expand the row", async () => {
+    const { onToggle } = setup({ device: device({ status: "DOWN" }) });
+    const mute = screen.getByRole("button", { name: "Mute alarm" });
+    expect(screen.getByRole("button", { name: /dc01/ })).not.toContainElement(mute);
+    await userEvent.click(mute);
+    expect(onToggle).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Unmute alarm" })).toHaveAttribute("aria-pressed", "true");
   });
 });

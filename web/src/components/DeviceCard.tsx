@@ -1,4 +1,5 @@
 import HttpChips from "./HttpChips";
+import MuteButton from "./MuteButton";
 import PortChips from "./PortChips";
 import Sparkline from "./Sparkline";
 import StatusBadge, { STATUS_RING } from "./StatusBadge";
@@ -17,6 +18,7 @@ export default function DeviceCard({ device, now, onOpen }: Props) {
   const showDuration = since && (device.status === "UP" || device.status === "DEGRADED" || device.status === "DOWN");
 
   return (
+    <div className="relative h-full">
     <Card
       size="sm"
       className={cn(
@@ -39,7 +41,9 @@ export default function DeviceCard({ device, now, onOpen }: Props) {
             <div className="truncate font-semibold">{device.name}</div>
             <div className="truncate font-mono text-sm text-muted-foreground">{device.host}</div>
           </div>
-          <StatusBadge tone={variant}>{device.status}</StatusBadge>
+          <StatusBadge tone={variant} className={device.status === "DOWN" ? "mr-7" : undefined}>
+            {device.status}
+          </StatusBadge>
         </div>
         <div className="mt-2 flex items-end justify-between">
           <div>
@@ -61,5 +65,9 @@ export default function DeviceCard({ device, now, onOpen }: Props) {
         </div>
       </div>
     </Card>
+    <div className="absolute top-1.5 right-2">
+      <MuteButton device={device} compact />
+    </div>
+    </div>
   );
 }

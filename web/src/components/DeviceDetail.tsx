@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { X } from "lucide-react";
 import { deleteDevice, testDevice, updateDevice } from "@/api/client";
 import InterfacesSection from "@/components/InterfacesSection";
+import MuteButton from "@/components/MuteButton";
 import StatusBadge from "@/components/StatusBadge";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -194,6 +195,7 @@ export default function DeviceDetail({ device, onClose, onEdit }: Props) {
             Delete
           </Button>
           <div className="flex gap-2">
+            <MuteButton device={device} />
             <Button variant="outline" onClick={() => onEdit(device)} disabled={busy}>
               Edit
             </Button>

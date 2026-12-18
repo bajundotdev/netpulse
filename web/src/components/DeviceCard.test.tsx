@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import DeviceCard from "./DeviceCard";
 import type { LiveDevice } from "@/types";
 
+vi.mock("@/state/MuteContext", async () => await import("@/test/mockMutes"));
+
 const NOW = Date.parse("2026-01-01T12:00:00Z");
 
 const device: LiveDevice = {
@@ -63,6 +65,23 @@ describe("DeviceCard", () => {
     await userEvent.keyboard(" ");
     expect(onOpen).toHaveBeenCalledTimes(3);
     expect(onOpen).toHaveBeenCalledWith(7);
+  });
+});
+
+describe("DeviceCard mute", () => {
+  it("card mute does not open the device", async () => {
+    const onOpen = vi.fn();
+    render(<DeviceCard device={{ ...device, status: "DOWN" }} now={NOW} onOpen={onOpen} />);
+    const mute = screen.getByRole("button", { name: "Mute alarm" });
+    expect(screen.getByRole("button", { name: /dc01/ })).not.toContainElement(mute);
+    await userEvent.click(mute);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Unmute alarm" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("shows no mute button while the device is not Down", () => {
+    render(<DeviceCard device={device} now={NOW} onOpen={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: /mute alarm/i })).not.toBeInTheDocument();
   });
 });
 

@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { MuteProvider } from "./state/MuteContext";
 import type { LiveDevice, MonitorState } from "@/types";
 
 const { deleteDevice, createDevice, updateDevice, monitor, dispatch, reload } = vi.hoisted(() => ({
@@ -80,7 +81,7 @@ const gone = () => waitFor(() => expect(screen.queryByRole("dialog")).not.toBeIn
 
 describe("App dialog focus", () => {
   it("returns focus to the card after Detail -> Edit -> Cancel -> Esc", async () => {
-    render(<App />);
+    render(<MuteProvider><App /></MuteProvider>);
     card().focus();
     const form = await openEdit();
     await userEvent.click(within(form).getByRole("button", { name: "Cancel" }));
@@ -90,7 +91,7 @@ describe("App dialog focus", () => {
   });
 
   it("returns focus to the card after Save -> Detail -> Esc", async () => {
-    render(<App />);
+    render(<MuteProvider><App /></MuteProvider>);
     card().focus();
     const form = await openEdit();
     await userEvent.click(within(form).getByRole("button", { name: "Save" }));
@@ -107,7 +108,7 @@ describe("App dialog focus", () => {
     dispatch.mockImplementation(() => {
       monitor.state = { ...monitor.state, devices: {}, order: [] };
     });
-    render(<App />);
+    render(<MuteProvider><App /></MuteProvider>);
     card().focus();
     await userEvent.click(card());
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
@@ -120,7 +121,7 @@ describe("App dialog focus", () => {
 describe("App smoke", () => {
   it("shows the headline and device rows, and persists the chosen view", async () => {
     localStorage.setItem("netpulse.view", "list");
-    render(<App />);
+    render(<MuteProvider><App /></MuteProvider>);
     expect(screen.getByText("All 1 device up")).toBeInTheDocument();
     expect(screen.getAllByText("dc01").length).toBeGreaterThan(0);
 
