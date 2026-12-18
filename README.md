@@ -239,6 +239,38 @@ From `web/`, run `npm run build`. Then start the backend **without** `NETPULSE_D
    days, auth). **Test** on an HTTP check works after the device is saved.
 5. Allow browser notifications when asked. Use *Pause* to silence a device during planned
    work and *Test now* to run its checks immediately.
+6. For a switch with the SNMP *interfaces* check on, open **Details**. The **Interfaces**
+   section lists every port with its name, description, status (Up, Down, Disabled when
+   an admin has shut it, or the switch's own word such as testing), speed, current
+   in/out rate, errors and how long it has been in that state. Use the filter and the
+   search box to narrow it down. Watched ports (the ones ticked on the SNMP tab) are
+   marked: only they raise alerts. Every other port is still shown and logged.
+
+### Interface history, chart and CSV export
+
+Click a port name in the Interfaces section to open its history: the list of status
+changes (when, from → to, and how long it was in the old state) and a chart of in/out
+traffic per minute over **1h**, **24h** or **7d**, with errors and discards underneath.
+Gaps in the chart mean no data (device unreachable, counters reset by a reboot, or
+NetPulse stopped). If NetPulse was stopped while a port changed, the change is logged
+with the note `changed while NetPulse was stopped`.
+
+**Export CSV** (top right of the section) downloads changes or per-minute traffic for a
+time range, for all ports or only the ones shown. The file is UTF-8 with a BOM and comma
+separated, so Excel opens it directly. Every row has the time twice: `time_local` (the
+time zone of the PC running NetPulse, `YYYY-MM-DD HH:MM:SS`) and `time_utc` (ISO 8601
+with `Z`). Text that starts with `=`, `+`, `-` or `@` gets a leading `'` so Excel does
+not run it as a formula.
+
+- Changes: `time_local, time_utc, device, interface, description, if_index, from_status,
+  to_status, duration_in_previous_s, note`
+- Traffic: `time_local, time_utc, device, interface, description, if_index, status,
+  in_bps, out_bps, in_util_pct, out_util_pct, in_errors, out_errors, in_discards,
+  out_discards, speed_bps`. Rates are bits per second averaged over the minute;
+  utilisation is in percent of the port speed (one decimal); errors and discards are
+  counts within that minute.
+
+A port that stays down and silent is not written every minute, so idle ports add no rows.
 
 ## Dashboard
 
@@ -318,7 +350,8 @@ network gear prefer **SNMP v3 with authPriv**; v2c sends the community in clear 
 
 `data/` (or `NETPULSE_DATA_DIR`) holds:
 
-- `netpulse.db`: devices, checks, the event log and 30 days of status history.
+- `netpulse.db`: devices, checks, the event log, 30 days of status history, the interface
+  change log (90 days) and per-minute interface traffic (14 days by default).
 - `secret.key`: encrypts the SNMP secrets and the HTTP auth secrets in the database.
   HTTP headers are stored unencrypted: put tokens in *Auth*, not in headers.
 
@@ -328,6 +361,15 @@ header values) can no longer be read: NetPulse still starts, logs a warning, sho
 secrets as not set, and you must re-enter them. The key sits beside the database, so the
 PC itself is the trust boundary: do not copy `data/` to shared locations. Secrets are
 write-only through the API and never logged.
+
+**Interface tables.** `interface_changes` holds one row per port status change and is kept
+90 days. `interface_samples` holds one row per port per minute and is kept for
+`NETPULSE_TRAFFIC_DAYS` days (default 14, 1–365); older rows are removed hourly. Measured
+on the real schema, a traffic row takes about 140 bytes including its index, so one port
+at one row a minute is about 0.2 MB a day: roughly 3 MB for 14 days, or 75 MB for a
+year. A 48-port switch with every port busy needs about 140 MB at 14 days. Ports that are
+down and silent are not stored, so real use is usually less. Changes are rarer and take
+about 100 bytes each. Deleting a device deletes its interface rows.
 
 On start, NetPulse adds any new columns to an older `netpulse.db` automatically and keeps
 your devices, checks, events and history. Back up `data/` before upgrading.
