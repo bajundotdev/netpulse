@@ -139,6 +139,25 @@ anything else gets `400`. This stops a malicious web page from reaching the API 
 DNS rebinding. Writes (`POST`/`PUT`/`DELETE`) that carry an `Origin` header from any other
 site get `403`.
 
+### Run in Docker (optional)
+
+Docker builds the web app and runs the server in one container, so it needs no Python or
+Node on the machine. From the repo folder:
+
+```bash
+docker compose up -d --build
+```
+
+Open http://localhost:8770. The port is published on `127.0.0.1` only. Data lives in the
+`netpulse-data` volume and survives rebuilds.
+
+- Another port: `NETPULSE_PORT=8771 docker compose up -d`. The same number is used inside the
+  container, because write requests must come from NetPulse's own address and port.
+- Stop: `docker compose down`. Your data stays. `docker compose down -v` also deletes it.
+- Ping and SNMP leave through Docker's network. On Docker Desktop that works for the
+  internet and the LAN, but a device that only accepts the host's own IP will see the
+  Docker VM's address instead.
+
 ## Development
 
 Debug mode is for your own machine while you change the code. Never turn it on for normal

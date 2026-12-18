@@ -1,0 +1,18 @@
+# Run NetPulse locally in Docker:  docker compose up -d --build   then open http://localhost:8770
+# Change the port with NETPULSE_PORT=8771 docker compose up -d. The same number is used inside
+# the container, because NetPulse checks that write requests come from its own address and port.
+services:
+  netpulse:
+    build: .
+    image: netpulse:local
+    container_name: netpulse
+    environment:
+      NETPULSE_PORT: ${NETPULSE_PORT:-8770}
+    ports:
+      - "127.0.0.1:${NETPULSE_PORT:-8770}:${NETPULSE_PORT:-8770}"
+    volumes:
+      - netpulse-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  netpulse-data:

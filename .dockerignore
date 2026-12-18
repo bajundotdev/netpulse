@@ -1,0 +1,10 @@
+.git
+.superpowers
+data
+docs
+**/.venv
+**/__pycache__
+**/node_modules
+web/dist
+web/.build-stamp
+backend/tests
