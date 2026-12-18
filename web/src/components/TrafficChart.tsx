@@ -23,10 +23,21 @@ function segments(points: Point[]): Point[][] {
   return out;
 }
 
-function TrafficChart({ samples, range }: { samples: InterfaceSampleOut[]; range: SamplesRange }) {
+// `now` anchors the right edge of the axis, so a device that went quiet leaves empty space there.
+function TrafficChart({
+  samples,
+  range,
+  now,
+}: {
+  samples: InterfaceSampleOut[];
+  range: SamplesRange;
+  now: number;
+}) {
   if (samples.length === 0) {
     return <p className="text-sm text-muted-foreground">No traffic recorded in this period</p>;
   }
+  const end = now;
+  const start = end - RANGE_MS[range];
   const points: Point[] = samples
     .map((s) => ({
       t: new Date(s.ts).getTime(),
@@ -34,10 +45,8 @@ function TrafficChart({ samples, range }: { samples: InterfaceSampleOut[]; range
       out: s.out_bps,
       problems: s.in_err + s.out_err + s.in_disc + s.out_disc,
     }))
-    .filter((p) => Number.isFinite(p.t))
+    .filter((p) => Number.isFinite(p.t) && p.t >= start && p.t <= end)
     .sort((a, b) => a.t - b.t);
-  const end = points.length ? points[points.length - 1].t : 0;
-  const start = end - RANGE_MS[range];
   const peakIn = Math.max(0, ...points.map((p) => p.in));
   const peakOut = Math.max(0, ...points.map((p) => p.out));
   const peak = Math.max(1, peakIn, peakOut);
@@ -48,7 +57,6 @@ function TrafficChart({ samples, range }: { samples: InterfaceSampleOut[]; range
   const pathOf = (seg: Point[], key: "in" | "out") =>
     seg.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p[key]).toFixed(1)}`).join(" ");
   const colours = { in: "stroke-emerald-500", out: "stroke-sky-500" } as const;
-  const fills = { in: "fill-emerald-500", out: "fill-sky-500" } as const;
 
   return (
     <div className="grid gap-1">
@@ -71,6 +79,7 @@ function TrafficChart({ samples, range }: { samples: InterfaceSampleOut[]; range
         preserveAspectRatio="none"
         width="100%"
         height={H}
+        overflow="visible"
         role="img"
         aria-label={`Traffic: peak in ${formatBps(peakIn)}, peak out ${formatBps(peakOut)}`}
       >
@@ -87,7 +96,17 @@ function TrafficChart({ samples, range }: { samples: InterfaceSampleOut[]; range
                 vectorEffect="non-scaling-stroke"
               />
             ) : (
-              <circle key={`${key}${i}`} cx={x(seg[0].t)} cy={y(seg[0][key])} r={2} className={fills[key]} />
+              // A zero-length round-capped stroke stays a circle under the non-uniform scaling.
+              <path
+                key={`${key}${i}`}
+                data-dot={key}
+                d={`M${x(seg[0].t).toFixed(1)},${y(seg[0][key]).toFixed(1)} h0`}
+                fill="none"
+                strokeLinecap="round"
+                strokeWidth={5}
+                className={colours[key]}
+                vectorEffect="non-scaling-stroke"
+              />
             ),
           ),
         )}

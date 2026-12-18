@@ -14,7 +14,7 @@ function localTime(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
-type Loaded = { key: string; changes: InterfaceChangeOut[]; samples: InterfaceSampleOut[] } | "failed";
+type Loaded = { key: string; at: number; changes: InterfaceChangeOut[]; samples: InterfaceSampleOut[] } | "failed";
 
 export default function InterfaceHistory({ deviceId, ifIndex }: { deviceId: number; ifIndex: number }) {
   const [range, setRange] = useState<SamplesRange>("24h");
@@ -24,7 +24,7 @@ export default function InterfaceHistory({ deviceId, ifIndex }: { deviceId: numb
   useEffect(() => {
     let alive = true;
     Promise.all([interfaceChanges(deviceId, ifIndex, range), interfaceSamples(deviceId, ifIndex, range)]).then(
-      ([changes, samples]) => alive && setData({ key, changes, samples }),
+      ([changes, samples]) => alive && setData({ key, at: Date.now(), changes, samples }),
       () => alive && setData("failed"),
     );
     return () => {
@@ -33,7 +33,7 @@ export default function InterfaceHistory({ deviceId, ifIndex }: { deviceId: numb
   }, [deviceId, ifIndex, range, key]);
 
   const ready = data && data !== "failed" && data.key === key ? data : null;
-  const changes = ready ? [...ready.changes].sort((a, b) => b.ts.localeCompare(a.ts)) : [];
+  const changes = ready ? [...ready.changes].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts)) : [];
 
   return (
     <div className="grid gap-3 p-2">
@@ -61,7 +61,7 @@ export default function InterfaceHistory({ deviceId, ifIndex }: { deviceId: numb
       {!data && <p className="text-sm text-muted-foreground">Loading…</p>}
       {ready && (
         <>
-          <TrafficChart samples={ready.samples} range={range} />
+          <TrafficChart samples={ready.samples} range={range} now={ready.at} />
           {changes.length === 0 ? (
             <p className="text-sm text-muted-foreground">No changes in this period</p>
           ) : (

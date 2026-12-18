@@ -33,7 +33,7 @@ describe("ExportInterfaces", () => {
     expect(screen.queryByText("Download")).toBeNull();
   });
 
-  it("builds the URL for traffic over the last 24 hours, all interfaces", async () => {
+  it("builds the changes URL for the last 24 hours, all interfaces", async () => {
     await open();
     const url = new URL(href()!, "http://x");
     expect(url.pathname).toBe("/api/devices/7/interfaces/export.csv");
@@ -64,8 +64,8 @@ describe("ExportInterfaces", () => {
     await user.type(screen.getByLabelText("From"), "2026-12-17T08:00");
     await user.type(screen.getByLabelText("To"), "2026-12-17T20:30");
     const url = new URL(href()!, "http://x");
-    expect(url.searchParams.get("start")).toBe(new Date("2026-12-17T08:00").toISOString());
-    expect(url.searchParams.get("end")).toBe(new Date("2026-12-17T20:30").toISOString());
+    expect(url.searchParams.get("start")).toBe(new Date(2026, 11, 17, 8, 0).toISOString());
+    expect(url.searchParams.get("end")).toBe(new Date(2026, 11, 17, 20, 30).toISOString());
     expect(screen.getByText("Download").closest("a")).not.toHaveAttribute("aria-disabled", "true");
   });
 
@@ -77,5 +77,25 @@ describe("ExportInterfaces", () => {
     const a = screen.getByText("Download").closest("a")!;
     expect(a).toHaveAttribute("aria-disabled", "true");
     expect(a).not.toHaveAttribute("href");
+  });
+
+  it("refuses to export when the filter shows no interfaces", async () => {
+    const user = await open([]);
+    await user.click(screen.getByRole("radio", { name: "Only the 0 shown" }));
+    const a = screen.getByText("Download").closest("a")!;
+    expect(a).toHaveAttribute("aria-disabled", "true");
+    expect(a).not.toHaveAttribute("href");
+  });
+
+  it("takes the 24 h window at click time", async () => {
+    const user = await open();
+    const a = screen.getByText("Download").closest("a")!;
+    vi.setSystemTime(NOW + 3 * 3600_000);
+    const stop = (e: Event) => e.preventDefault();
+    document.addEventListener("click", stop);
+    await user.click(a);
+    document.removeEventListener("click", stop);
+    const url = new URL(a.getAttribute("href")!, "http://x");
+    expect(url.searchParams.get("end")).toBe(new Date(NOW + 3 * 3600_000).toISOString());
   });
 });

@@ -46,17 +46,22 @@ export default function ExportInterfaces({ deviceId, selected }: { deviceId: num
     set(v);
   };
 
-  let range: [Date, Date] | null = null;
-  if (span === "custom") {
-    const a = new Date(from);
-    const b = new Date(to);
-    if (from && to && a.getTime() < b.getTime()) range = [a, b];
-  } else {
-    range = [new Date(now - (span === "24h" ? 24 : 168) * HOUR), new Date(now)];
-  }
-  const href = range
-    ? exportUrl(deviceId, what, range[0], range[1], scope === "shown" ? selected : [])
-    : undefined;
+  // "Only the N shown" with N = 0 must never fall back to an unfiltered export.
+  const build = (at: number): string | undefined => {
+    if (scope === "shown" && selected.length === 0) return undefined;
+    let range: [Date, Date] | null = null;
+    if (span === "custom") {
+      const a = new Date(from);
+      const b = new Date(to);
+      if (from && to && a.getTime() < b.getTime()) range = [a, b];
+    } else {
+      range = [new Date(at - (span === "24h" ? 24 : 168) * HOUR), new Date(at)];
+    }
+    return range
+      ? exportUrl(deviceId, what, range[0], range[1], scope === "shown" ? selected : [])
+      : undefined;
+  };
+  const href = build(now);
 
   return (
     <>
@@ -125,6 +130,11 @@ export default function ExportInterfaces({ deviceId, selected }: { deviceId: num
             <a
               href={href}
               download
+              // Re-take "now" at click time so a form left open exports a current window.
+              onClick={(e) => {
+                const fresh = build(Date.now());
+                if (fresh) e.currentTarget.setAttribute("href", fresh);
+              }}
               aria-disabled={href ? undefined : true}
               className={cn(
                 buttonVariants({ size: "xs" }),
