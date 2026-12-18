@@ -230,7 +230,8 @@ class InterfaceService:
         cur = current.get(r["if_index"]) or {}
         sample = IfSample(**r)
         return _line(
-            local, utc, csv_safe(device), csv_safe(cur.get("name") or f"if{r['if_index']}"), csv_safe(cur.get("alias")),
+            local, utc, csv_safe(device),
+            csv_safe(cur.get("name") or f"if{r['if_index']}"), csv_safe(cur.get("alias")),
             r["if_index"], csv_safe(r["status"]), _num(r["in_bps"]), _num(r["out_bps"]),
             _num(sample.util_pct(r["in_bps"]), 1), _num(sample.util_pct(r["out_bps"]), 1),
             r["in_err"], r["out_err"], r["in_disc"], r["out_disc"], _num(r["speed_bps"]),

@@ -1,5 +1,7 @@
 import csv
 import io
+import time
+import pytest
 from datetime import UTC, datetime, timedelta
 
 from app.domain.interfaces import IfChange, IfSample, IfState
@@ -34,7 +36,10 @@ def seed(client, device_id, alias="Uplink", now=None):
         device_id,
         [
             IfChange(2, "Gi0/2", now - timedelta(minutes=30), "Up", "Down", 1800.4, None),
-            IfChange(1, "Gi0/1", now - timedelta(minutes=10), "Down", "Up", None, "changed while NetPulse was stopped"),
+            IfChange(
+                1, "Gi0/1", now - timedelta(minutes=10), "Down", "Up", None,
+                "changed while NetPulse was stopped",
+            ),
             IfChange(2, "Gi0/2", now - timedelta(days=3), "Down", "Up", 5.0, None),
         ],
     )
@@ -79,7 +84,9 @@ def test_changes_and_samples_ranges(client):
     base = f"/api/devices/{did}/interfaces"
     ch = client.get(f"{base}/2/changes").json()
     assert [c["to_status"] for c in ch] == ["Down"]  # default 24h, only if_index 2
-    assert set(ch[0]) == {"if_index", "name", "ts", "from_status", "to_status", "duration_prev_s", "note"}
+    assert set(ch[0]) == {
+        "if_index", "name", "ts", "from_status", "to_status", "duration_prev_s", "note"
+    }
     assert len(client.get(f"{base}/2/changes", params={"range": "7d"}).json()) == 2
     assert len(client.get(f"{base}/2/changes", params={"range": "1h"}).json()) == 1
     assert client.get(f"{base}/2/changes", params={"range": "90d"}).status_code == 200
@@ -117,7 +124,8 @@ def test_export_changes_columns_and_bom(client):
     r = client.get(f"/api/devices/{did}/interfaces/export.csv", params=window(now, what="changes"))
     assert r.status_code == 200
     assert r.headers["content-type"] == "text/csv; charset=utf-8"
-    assert r.headers["content-disposition"].startswith('attachment; filename="SW1-interfaces-changes-')
+    disposition = r.headers["content-disposition"]
+    assert disposition.startswith('attachment; filename="SW1-interfaces-changes-')
     rows = read_csv(r)
     assert rows[0] == CHANGES_HEADER
     assert len(rows) == 3  # 3-day-old change is outside the window; newest first
@@ -180,7 +188,9 @@ def test_export_bad_range_422(client):
     url = f"/api/devices/{did}/interfaces/export.csv"
     same = {"start": now.isoformat(), "end": now.isoformat(), "what": "changes"}
     assert client.get(url, params=same).status_code == 422
-    rev = {"start": now.isoformat(), "end": (now - timedelta(hours=1)).isoformat(), "what": "traffic"}
+    rev = {
+        "start": now.isoformat(), "end": (now - timedelta(hours=1)).isoformat(), "what": "traffic"
+    }
     assert client.get(url, params=rev).status_code == 422
     assert client.get(url, params=window(now, what="bogus")).status_code == 422
     assert client.get(url, params={"what": "changes"}).status_code == 422
@@ -212,13 +222,14 @@ def test_export_filename_safe(client):
     assert fname.endswith(".csv")
 
 
-def _service(client, tz=None, chunk=2):
+def _service(client, tz=None, chunk=2, clock=None):
     from app.main import CHANGES_RETENTION
     from app.services.interfaces import InterfaceService
 
     c = client.app.state.container
+    kw = {"clock": clock} if clock else {}
     return InterfaceService(
-        c.interfaces, c.db, c.devices, 14, CHANGES_RETENTION, tz=tz, export_chunk=chunk
+        c.interfaces, c.db, c.devices, 14, CHANGES_RETENTION, tz=tz, export_chunk=chunk, **kw
     )
 
 
@@ -232,9 +243,7 @@ def _collect(svc, did, what, start, end):
     return asyncio.run(run())
 
 
-def test_export_time_local_uses_each_timestamps_own_offset(client):
-    from zoneinfo import ZoneInfo
-
+def _dst_changes(client):
     did = make(client)
     repo = client.app.state.container.interfaces
     repo.save_states(did, {1: IfState("Gi0/1", "Up", datetime.now(UTC))}, datetime.now(UTC))
@@ -243,16 +252,48 @@ def test_export_time_local_uses_each_timestamps_own_offset(client):
     after = datetime(2026, 3, 30, 12, 0, tzinfo=UTC)
     repo.add_changes(
         did,
-        [IfChange(1, "Gi0/1", before, "Up", "Down", None, None),
-         IfChange(1, "Gi0/1", after, "Down", "Up", None, None)],
+        [
+            IfChange(1, "Gi0/1", before, "Up", "Down", None, None),
+            IfChange(1, "Gi0/1", after, "Down", "Up", None, None),
+        ],
     )
-    svc = _service(client, tz=ZoneInfo("Europe/Berlin"))
-    svc._clock = lambda: datetime(2026, 4, 1, tzinfo=UTC)
-    rows = list(csv.reader(io.StringIO(_collect(svc, did, "changes", before - timedelta(days=1), after + timedelta(days=1)).lstrip(BOM))))
-    assert [(r[0], r[1]) for r in rows[1:]] == [
-        ("2026-03-30 14:00:00", "2026-03-30T12:00:00Z"),
-        ("2026-03-28 13:00:00", "2026-03-28T12:00:00Z"),
-    ]
+    return did, before, after
+
+
+def _dst_rows(svc, did, before, after):
+    text = _collect(svc, did, "changes", before - timedelta(days=1), after + timedelta(days=1))
+    return [(r[0], r[1]) for r in list(csv.reader(io.StringIO(text.lstrip(BOM))))[1:]]
+
+
+DST_EXPECTED = [
+    ("2026-03-30 14:00:00", "2026-03-30T12:00:00Z"),
+    ("2026-03-28 13:00:00", "2026-03-28T12:00:00Z"),
+]
+
+
+def _april_first():
+    return datetime(2026, 4, 1, tzinfo=UTC)
+
+
+def test_export_time_local_uses_each_timestamps_own_offset(client):
+    from zoneinfo import ZoneInfo
+
+    did, before, after = _dst_changes(client)
+    svc = _service(client, tz=ZoneInfo("Europe/Berlin"), clock=_april_first)
+    assert _dst_rows(svc, did, before, after) == DST_EXPECTED
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="needs time.tzset (not on Windows)")
+def test_export_time_local_default_zone_follows_dst(client, monkeypatch):
+    monkeypatch.setenv("TZ", "Europe/Berlin")
+    time.tzset()
+    try:
+        did, before, after = _dst_changes(client)
+        svc = _service(client, tz=None, clock=_april_first)
+        assert _dst_rows(svc, did, before, after) == DST_EXPECTED
+    finally:
+        monkeypatch.undo()
+        time.tzset()
 
 
 def test_export_traffic_chunk_boundaries(client):
@@ -283,7 +324,8 @@ def test_export_unknown_interface_gets_fallback_name(client):
     did = make(client)
     now = datetime.now(UTC).replace(microsecond=0)
     repo = client.app.state.container.interfaces
-    repo.add_samples(did, [IfSample(7, now - timedelta(minutes=1), "Up", 1.0, 1.0, 0, 0, 0, 0, None)], {})
+    sample = IfSample(7, now - timedelta(minutes=1), "Up", 1.0, 1.0, 0, 0, 0, 0, None)
+    repo.add_samples(did, [sample], {})
     r = client.get(f"/api/devices/{did}/interfaces/export.csv", params=window(now, what="traffic"))
     assert read_csv(r)[1][3] == "if7"
 
