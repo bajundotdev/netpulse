@@ -9,10 +9,12 @@ from app.monitoring.snmp_client import SnmpClient, SnmpError
 SYS_UPTIME = "1.3.6.1.2.1.1.3.0"
 IF_DESCR = "1.3.6.1.2.1.2.2.1.2"
 IF_OPER_STATUS = "1.3.6.1.2.1.2.2.1.8"
+IF_ADMIN_STATUS = "1.3.6.1.2.1.2.2.1.7"
 _IF_STATUS = {
     1: "up", 2: "down", 3: "testing", 4: "unknown",
     5: "dormant", 6: "notPresent", 7: "lowerLayerDown",
 }
+_ADMIN_STATUS = {1: "up", 2: "down", 3: "testing"}
 
 
 def _failure(check_type: CheckType, label: str, e: Exception, started: float) -> CheckResult:
@@ -50,40 +52,37 @@ class SnmpIfChecker:
     async def check(self, host: str, timeout_ms: int) -> CheckResult:
         label, started = "interfaces", time.perf_counter()
         try:
-            descrs, statuses = await self._fetch(host, timeout_ms)
+            descrs, statuses, admins = await self._fetch(host, timeout_ms)
         except (SnmpError, asyncio.TimeoutError, TimeoutError) as e:
             return _failure(CheckType.SNMP_IF, label, e, started)
         value: dict[int, dict[str, Any]] = {}
         for oid, raw in statuses.items():
             index = int(oid.rsplit(".", 1)[1])
-            if self._watched is not None and index not in self._watched:
-                continue
             name = str(descrs.get(f"{IF_DESCR}.{index}", f"if{index}"))
-            value[index] = {"name": name, "status": _IF_STATUS.get(raw, "unknown")}
+            admin = _ADMIN_STATUS.get(admins.get(f"{IF_ADMIN_STATUS}.{index}", 1), "unknown")
+            status = "disabled" if admin == "down" else _IF_STATUS.get(raw, "unknown")
+            value[index] = {"name": name, "status": status, "admin": admin}
+        # Every interface is reported; only the watched ones decide ok/reason.
         down = [
             v["name"] + " " + v["status"]
             for i, v in value.items()
-            if self._watched is not None and v["status"] != "up"
+            if self._watched is not None and i in self._watched and v["status"] != "up"
         ]
         return CheckResult(
             CheckType.SNMP_IF, label, not down, latency_ms=_ms(started),
             reason=", ".join(down) or None, value=value,
         )
 
-    async def _fetch(self, host: str, timeout_ms: int) -> tuple[dict[str, Any], dict[str, Any]]:
-        if self._watched:
-            # Watched interfaces: one GET of exactly ifDescr.N and ifOperStatus.N.
-            oids = [f"{col}.{i}" for col in (IF_DESCR, IF_OPER_STATUS) for i in self._watched]
-            got = await self._client.get(host, self._settings, oids, timeout_ms)
-            descrs = {k: v for k, v in got.items() if k.startswith(IF_DESCR + ".")}
-            statuses = {k: v for k, v in got.items() if k.startswith(IF_OPER_STATUS + ".")}
-            return descrs, statuses
-        # All interfaces: walk both columns at once.
-        descrs, statuses = await asyncio.gather(
-            self._client.walk(host, self._settings, IF_DESCR, timeout_ms),
-            self._client.walk(host, self._settings, IF_OPER_STATUS, timeout_ms),
-        )
-        return descrs, statuses
+    async def _fetch(
+        self, host: str, timeout_ms: int
+    ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+        # All interfaces, so the table and change log cover every port: walk three columns at once.
+        return tuple(await asyncio.gather(  # type: ignore[return-value]
+            *(
+                self._client.walk(host, self._settings, col, timeout_ms)
+                for col in (IF_DESCR, IF_OPER_STATUS, IF_ADMIN_STATUS)
+            )
+        ))
 
 
 class SnmpOidChecker:
