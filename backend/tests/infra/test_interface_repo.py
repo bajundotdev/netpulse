@@ -97,6 +97,15 @@ def test_iter_samples_chunks_filters_and_orders(repo):
     assert [r["ts"] for r in only] == [at(1), at(3), at(5)]
 
 
+@pytest.mark.parametrize("chunk", [1, 2, 4, 5])
+def test_iter_samples_chunk_splits_shared_timestamp(repo, chunk):
+    # production samples share one ts across a device's interfaces
+    batch = [sample(i, at(m)) for m in range(3) for i in (1, 2, 3)]
+    repo.add_samples(1, batch, {})
+    got = list(repo.iter_samples(1, None, at(0), at(2), chunk=chunk))
+    assert [(r["ts"], r["if_index"]) for r in got] == [(at(m), i) for m in range(3) for i in (1, 2, 3)]
+
+
 def test_meta_ignores_unknown_index(repo):
     repo.save_states(1, {1: IfState("Gi1", "up", at(0))}, at(0))
     repo.add_samples(1, [], {1: ("Gi1-new", None, 100), 9: ("ghost", None, 1)})

@@ -194,11 +194,10 @@ class InterfaceRepository:
         end: datetime,
         chunk: int = 5000,
     ) -> Iterator[dict]:
-        """Samples oldest first, read `chunk` rows at a time (keyset on id) so an export
+        """Samples oldest first, read `chunk` rows at a time (keyset on (ts, id)) so an export
         never holds the whole range in memory."""
         lo, hi = _naive_utc(start), _naive_utc(end)
         last_id = 0
-        # Ordered by (ts, id); paged by the (ts, id) of the last row seen.
         last_ts: datetime | None = None
         while True:
             stmt = select(InterfaceSampleRow).where(
