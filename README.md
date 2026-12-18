@@ -239,6 +239,11 @@ From `web/`, run `npm run build`. Then start the backend **without** `NETPULSE_D
    days, auth). **Test** on an HTTP check works after the device is saved.
 5. Allow browser notifications when asked. Use *Pause* to silence a device during planned
    work and *Test now* to run its checks immediately.
+   While a device is down the alarm repeats: a beep every 15 s and a flashing tab title
+   (`⚠ 1 down – NetPulse`). The **Sound** button silences the beep for every device (the
+   title keeps flashing). **Mute alarm** on a down device's card, list row or Details
+   window silences just that one until it recovers. Mutes are kept per browser. The first
+   click or key press on the page arms the sound.
 6. For a switch with the SNMP *interfaces* check on, open **Details**. The **Interfaces**
    section lists every port with its name, description, status (Up, Down, Disabled when
    an admin has shut it, or the switch's own word such as testing), speed, current
@@ -425,7 +430,7 @@ automated tests. Run them once before relying on NetPulse:
       the card shows `DEGRADED` and the log names the port.
 - [ ] SNMP against a real Windows Server and a network device: uptime, interface and OID
       values appear; reboot the Windows host and see a `reboot` event.
-- [ ] Browser notification, beep and flashing tab title fire on a `DOWN` event.
+- [ ] Browser notification, beep and flashing tab title fire on a `DOWN` event, and the beep repeats every 15 s until muted or recovered.
 - [ ] Started with `run.bat`, <http://localhost:8765/docs> shows `404 Not Found` (debug is off).
 - [ ] CPU under 5 % with 50 ping devices.
 - [ ] A switch with 50+ interfaces: the interfaces check finishes under the timeout (no
