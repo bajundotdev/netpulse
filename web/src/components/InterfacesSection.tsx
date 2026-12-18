@@ -13,7 +13,7 @@ import {
   summarize,
   type InterfaceFilter,
 } from "@/features/interfaces";
-import type { InterfaceOut, LiveDevice } from "@/types";
+import type { CheckOut, InterfaceOut, LiveDevice } from "@/types";
 
 const REFRESH_MS = 60_000;
 const FILTERS: [InterfaceFilter, string][] = [
@@ -34,7 +34,14 @@ const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 type LiveValue = Record<string, { status: string }>;
 
+// Renders only for a device with an enabled snmp_if check; keyed so a different device starts clean.
 export default function InterfacesSection({ device }: { device: LiveDevice }) {
+  const check = device.checks?.find((c) => c.type === "snmp_if" && c.enabled);
+  if (!check) return null;
+  return <InterfacesTable key={device.id} device={device} check={check} />;
+}
+
+function InterfacesTable({ device, check }: { device: LiveDevice; check: CheckOut }) {
   const [rows, setRows] = useState<InterfaceOut[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState<InterfaceFilter>("all");
@@ -62,7 +69,6 @@ export default function InterfacesSection({ device }: { device: LiveDevice }) {
     };
   }, [device.id]);
 
-  const check = device.checks?.find((c) => c.type === "snmp_if" && c.enabled);
   const watched = useMemo(
     () => new Set(check?.type === "snmp_if" ? (check.params.if_indexes ?? []) : []),
     [check],
@@ -71,15 +77,13 @@ export default function InterfacesSection({ device }: { device: LiveDevice }) {
   const merged = useMemo(() => (rows ? mergeLiveStatus(rows, live) : null), [rows, live]);
   const shown = useMemo(() => (merged ? filterInterfaces(merged, filter, query) : []), [merged, filter, query]);
 
-  if (!check) return null;
-
   return (
     <section className="grid gap-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-sm font-medium">Interfaces</h3>
         {merged && <span className="text-xs text-muted-foreground">{summarize(merged)}</span>}
       </div>
-      {failed && <p className="text-xs text-amber-600 dark:text-amber-400">Couldn't refresh interfaces</p>}
+      {failed && <p role="status" className="text-xs text-amber-600 dark:text-amber-400">Couldn't refresh interfaces</p>}
       {merged && (
         <>
           <div className="flex flex-wrap items-center gap-2">
@@ -104,8 +108,8 @@ export default function InterfacesSection({ device }: { device: LiveDevice }) {
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
-          <div className="max-h-72 overflow-auto rounded-md border">
-            <table className="w-full text-sm">
+          <div role="region" aria-label="Interface list" tabIndex={0} className="max-h-72 overflow-auto rounded-md border">
+            <table aria-label="Interfaces" className="w-full text-sm">
               <thead className="sticky top-0 bg-background">
                 <tr className="border-b text-left text-muted-foreground">
                   <th className="px-2 py-1 font-medium">Name</th>

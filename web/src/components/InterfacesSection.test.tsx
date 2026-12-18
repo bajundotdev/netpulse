@@ -104,7 +104,7 @@ describe("InterfacesSection", () => {
     expect(within(screen.getByText("Gi1/0/1").closest("tr")!).getByText("alert")).toBeInTheDocument();
   });
 
-  it("keeps data and notes a failed refresh; first-load failure shows only the note", async () => {
+  it("keeps the last data and shows a note when a refresh fails", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     setup();
     await screen.findByText("Gi1/0/1");
@@ -122,6 +122,35 @@ describe("InterfacesSection", () => {
     setup();
     expect(await screen.findByText("Couldn't refresh interfaces")).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("renders nothing and fetches nothing without an enabled snmp_if check", () => {
+    const none = { ...device, checks: [{ id: 5, type: "snmp_if", enabled: false, params: {} }] } as unknown as LiveDevice;
+    const { container } = setup(none);
+    expect(container).toBeEmptyDOMElement();
+    expect(listInterfaces).not.toHaveBeenCalled();
+  });
+
+  it("starts clean when the device changes", async () => {
+    const { rerender } = setup();
+    await screen.findByText("Gi1/0/1");
+    await userEvent.type(screen.getByPlaceholderText("Search name or description"), "printer");
+    listInterfaces.mockReset().mockReturnValue(new Promise(() => {}));
+    rerender(<InterfacesSection device={{ ...device, id: 8 } as LiveDevice} />);
+    expect(listInterfaces).toHaveBeenCalledWith(8);
+    expect(screen.queryByText("Gi1/0/1")).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("Search name or description")).not.toBeInTheDocument();
+  });
+
+  it("shows other status words in amber and — for errors without a sample", async () => {
+    listInterfaces.mockResolvedValue([row({ if_index: 9, name: "Gi9", status: "testing", in_err: null, out_err: null })]);
+    setup();
+    await screen.findByText("Gi9");
+    const table = screen.getByRole("table", { name: "Interfaces" });
+    expect(within(table).getByText("Testing")).toHaveClass("bg-amber-500");
+    expect(within(table).getAllByText("—").length).toBeGreaterThan(0);
+    expect(within(table).getByText("Gi9").closest("tr")!.querySelector("td[title]")).toHaveTextContent("—");
+    expect(screen.getByRole("region", { name: "Interface list" })).toHaveAttribute("tabindex", "0");
   });
 
   it("stops refreshing on unmount", async () => {
