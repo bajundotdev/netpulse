@@ -93,8 +93,6 @@ export const listEvents = (params?: EventsQuery) => request<EventOut[]>("GET", "
 export const ackEvent = (id: number) => requestNoContent("POST", `/events/${id}/ack`);
 export const clearEvents = () => request<EventsCleared>("DELETE", "/events");
 export const getHistory = (range: Range) => request<HistoryOut>("GET", "/history", { params: { range } });
-export type ChangesRange = "1h" | "24h" | "7d" | "30d" | "90d";
-export type SamplesRange = "1h" | "24h" | "7d";
 export const listInterfaces = (id: number) => request<InterfaceOut[]>("GET", `/devices/${id}/interfaces`);
 export const interfaceChanges = (id: number, ifIndex: number, range: ChangesRange) =>
   request<InterfaceChangeOut[]>("GET", `/devices/${id}/interfaces/${ifIndex}/changes`, { params: { range } });
@@ -115,6 +113,16 @@ type NoContent<O, Code extends number> = O extends { responses: { [C in Code]: {
   ? true
   : false;
 
+export type ChangesRange = NonNullable<
+  NonNullable<
+    Op<"/api/devices/{device_id}/interfaces/{if_index}/changes", "get">["parameters"]["query"]
+  >["range"]
+>;
+export type SamplesRange = NonNullable<
+  NonNullable<
+    Op<"/api/devices/{device_id}/interfaces/{if_index}/samples", "get">["parameters"]["query"]
+  >["range"]
+>;
 export type EventsQuery = NonNullable<Op<"/api/events", "get">["parameters"]["query"]>;
 export type EventsCleared = JsonBody<Op<"/api/events", "delete">, 200>;
 

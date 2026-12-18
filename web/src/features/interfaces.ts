@@ -4,21 +4,31 @@ export type InterfaceFilter = "all" | "up" | "down" | "disabled";
 
 const NONE = "—";
 
+// Rounds first, then picks the unit, so 999_999 reads "1.0 Mb/s", never "1000.0 kb/s".
+function scaled(bps: number, decimals: [number, number, number]): string {
+  const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
+  const [kd, md, gd] = decimals;
+  const k = round(bps / 1e3, kd);
+  if (k < 1_000) return `${k.toFixed(kd)} kb/s`;
+  const m = round(bps / 1e6, md);
+  if (m < 1_000) return `${m.toFixed(md)} Mb/s`;
+  return `${round(bps / 1e9, gd).toFixed(gd)} Gb/s`;
+}
+
+const usable = (bps: number | null | undefined): bps is number =>
+  typeof bps === "number" && Number.isFinite(bps) && bps >= 0;
+
 export function formatBps(bps: number | null | undefined): string {
-  if (bps === null || bps === undefined) return NONE;
-  if (bps < 1_000) return `${Math.round(bps)} b/s`;
-  if (bps < 1_000_000) return `${(bps / 1_000).toFixed(1)} kb/s`;
-  if (bps < 1_000_000_000) return `${(bps / 1_000_000).toFixed(1)} Mb/s`;
-  return `${(bps / 1_000_000_000).toFixed(2)} Gb/s`;
+  if (!usable(bps)) return NONE;
+  if (Math.round(bps) < 1_000) return `${Math.round(bps)} b/s`;
+  return scaled(bps, [1, 1, 2]);
 }
 
 // The link speed, without a trailing ".0": "1 Gb/s", "2.5 Gb/s".
 export function formatSpeed(bps: number | null | undefined): string {
-  if (!bps) return NONE;
-  const trim = (n: number) => String(Number(n.toFixed(1)));
-  if (bps < 1_000_000) return `${trim(bps / 1_000)} kb/s`;
-  if (bps < 1_000_000_000) return `${trim(bps / 1_000_000)} Mb/s`;
-  return `${trim(bps / 1_000_000_000)} Gb/s`;
+  if (!usable(bps) || bps === 0) return NONE;
+  const text = Math.round(bps) < 1_000 ? `${Math.round(bps)} b/s` : scaled(bps, [1, 1, 1]);
+  return text.replace(/\.0 /, " ");
 }
 
 // "8 up · 19 down · 1 disabled": up, down, disabled first, other words alphabetically.
@@ -46,6 +56,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
 // "14:32 (3 h)" when the change happened today (local time), else just "2 d 4 h".
 export function sinceText(since: string, now: number): string {
   const start = new Date(since);
+  if (Number.isNaN(start.getTime())) return NONE;
   const dur = duration(now - start.getTime());
   const today = new Date(now);
   const sameDay =

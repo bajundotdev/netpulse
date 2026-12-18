@@ -19,6 +19,16 @@ describe("formatBps", () => {
     expect(formatBps(12_000_000)).toBe("12.0 Mb/s");
     expect(formatBps(1_200_000_000)).toBe("1.20 Gb/s");
   });
+  test("rounds before choosing the unit", () => {
+    expect(formatBps(999.5)).toBe("1.0 kb/s");
+    expect(formatBps(1_000)).toBe("1.0 kb/s");
+    expect(formatBps(999_949)).toBe("999.9 kb/s");
+    expect(formatBps(999_999)).toBe("1.0 Mb/s");
+    expect(formatBps(999_999_999)).toBe("1.00 Gb/s");
+  });
+  test("NaN, Infinity and negatives are placeholders", () => {
+    for (const v of [NaN, Infinity, -Infinity, -1]) expect(formatBps(v)).toBe("—");
+  });
 });
 
 describe("formatSpeed", () => {
@@ -30,6 +40,11 @@ describe("formatSpeed", () => {
     expect(formatSpeed(0)).toBe("—");
     expect(formatSpeed(null)).toBe("—");
     expect(formatSpeed(undefined)).toBe("—");
+  });
+  test("boundaries and invalid values", () => {
+    expect(formatSpeed(999_999)).toBe("1 Mb/s");
+    expect(formatSpeed(999_999_999)).toBe("1 Gb/s");
+    for (const v of [NaN, Infinity, -5]) expect(formatSpeed(v)).toBe("—");
   });
 });
 
@@ -49,6 +64,9 @@ describe("sinceText", () => {
     const now = new Date(2026, 5, 10, 17, 32).getTime();
     expect(sinceText(new Date(2026, 5, 10, 14, 32).toISOString(), now)).toBe("14:32 (3 h)");
     expect(sinceText(new Date(2026, 5, 10, 17, 20).toISOString(), now)).toBe("17:20 (12 min)");
+  });
+  test("an unparseable since is a placeholder", () => {
+    expect(sinceText("not a date", Date.now())).toBe("—");
   });
   test("an earlier date shows only the duration", () => {
     const now = new Date(2026, 5, 10, 12, 0).getTime();
