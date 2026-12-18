@@ -127,6 +127,7 @@ cd backend
 | `NETPULSE_DATA_DIR` | `<repo>/data` | Folder for the database and key. |
 | `NETPULSE_DEBUG` | off | `1`, `true`, `yes` or `on` turns on debug mode (development only, see below). `run.bat` always turns it off. |
 | `NETPULSE_ALLOWED_HOSTS` | (empty) | Extra host names, comma separated, the server answers to when `NETPULSE_HOST` is not a loopback address (for example `netpulse.corp.local`). |
+| `NETPULSE_TRAFFIC_DAYS` | `14` | Days of per-minute interface traffic to keep, 1–365. |
 
 > **Warning:** NetPulse has no login. Keep `NETPULSE_HOST` at `127.0.0.1`. Binding to
 > `0.0.0.0` or a LAN address lets anyone who can reach the port read your device list,

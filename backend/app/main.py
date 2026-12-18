@@ -21,6 +21,7 @@ from app.infra.bus import EventBus
 from app.infra.crypto import SecretBox
 from app.infra.db import make_session_factory
 from app.infra.dbexec import DbRunner
+from app.infra.interface_repo import InterfaceRepository
 from app.infra.repositories import (
     CheckRepository,
     DeviceRepository,
@@ -44,6 +45,7 @@ WEB_DIST = REPO_ROOT / "web" / "dist"
 log = logging.getLogger(__name__)
 
 RETENTION = timedelta(days=30)
+CHANGES_RETENTION = timedelta(days=90)
 PRUNE_EVERY_S = 3600
 
 
@@ -61,6 +63,7 @@ class Container:
     devices: DeviceService
     events: EventService
     history: StatusHistoryRepository
+    interfaces: InterfaceRepository
     history_writer: HistoryWriter
     history_service: HistoryService
 
@@ -73,6 +76,7 @@ def _build_container(settings: Settings, factory: CheckerFactory | None) -> Cont
     check_repo = CheckRepository(session_factory, box)
     event_repo = EventRepository(session_factory)
     history_repo = StatusHistoryRepository(session_factory)
+    interface_repo = InterfaceRepository(session_factory)
     db = DbRunner()
 
     bus = EventBus()
@@ -100,14 +104,20 @@ def _build_container(settings: Settings, factory: CheckerFactory | None) -> Cont
         devices=DeviceService(device_repo, check_repo, monitor, store, bus, db),
         events=EventService(event_repo, db),
         history=history_repo,
+        interfaces=interface_repo,
         history_writer=history_writer,
         history_service=HistoryService(history_repo, device_repo, db),
     )
 
 
 async def _prune(c: Container) -> None:
-    cutoff = datetime.now(UTC) - RETENTION
-    await c.db(c.history.prune, cutoff)
+    now = datetime.now(UTC)
+    await c.db(c.history.prune, now - RETENTION)
+    await c.db(
+        c.interfaces.prune,
+        now - CHANGES_RETENTION,
+        now - timedelta(days=c.settings.traffic_days),
+    )
 
 
 async def _prune_hourly(c: Container) -> None:

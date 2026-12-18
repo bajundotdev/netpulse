@@ -1,9 +1,28 @@
+import logging
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _TRUE = frozenset({"1", "true", "yes", "on"})
+DEFAULT_TRAFFIC_DAYS = 14
+log = logging.getLogger(__name__)
+
+
+def _traffic_days(raw: str | None) -> int:
+    if raw is None or not raw.strip():
+        return DEFAULT_TRAFFIC_DAYS
+    try:
+        days = int(raw.strip())
+    except ValueError:
+        days = 0
+    if not 1 <= days <= 365:
+        log.warning(
+            "NETPULSE_TRAFFIC_DAYS=%r is not a whole number from 1 to 365; using %d",
+            raw, DEFAULT_TRAFFIC_DAYS,
+        )
+        return DEFAULT_TRAFFIC_DAYS
+    return days
 
 
 @dataclass
@@ -16,6 +35,8 @@ class Settings:
     # Development aid (NETPULSE_DEBUG=1): API docs at /docs, tracebacks in error responses,
     # debug logging and the request log. Off by default and always off when run.bat starts it.
     debug: bool = False
+    # Days of per-minute interface traffic kept (NETPULSE_TRAFFIC_DAYS, 1-365).
+    traffic_days: int = DEFAULT_TRAFFIC_DAYS
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -30,6 +51,7 @@ class Settings:
                 if h.strip()
             ),
             debug=os.environ.get("NETPULSE_DEBUG", "").strip().lower() in _TRUE,
+            traffic_days=_traffic_days(os.environ.get("NETPULSE_TRAFFIC_DAYS")),
         )
 
     @property
