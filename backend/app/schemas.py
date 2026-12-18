@@ -471,3 +471,41 @@ class HistoryOut(BaseModel):
     def _iso_offset(self, value: datetime) -> str:
         # "+00:00" rather than pydantic's default "Z", as in the API contract.
         return value.isoformat()
+
+
+class InterfaceOut(BaseModel):
+    if_index: int
+    name: str
+    alias: str | None
+    speed_bps: int | None
+    status: str
+    status_since: datetime
+    in_bps: float | None
+    out_bps: float | None
+    in_err: int | None
+    out_err: int | None
+    in_disc: int | None
+    out_disc: int | None
+
+
+class InterfaceChangeOut(BaseModel):
+    if_index: int
+    name: str
+    ts: datetime
+    from_status: str
+    to_status: str
+    duration_prev_s: float | None
+    note: str | None
+
+
+class InterfaceSampleOut(BaseModel):
+    if_index: int
+    ts: datetime
+    status: str
+    in_bps: float
+    out_bps: float
+    in_err: int
+    out_err: int
+    in_disc: int
+    out_disc: int
+    speed_bps: int | None

@@ -1,6 +1,8 @@
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi.responses import StreamingResponse
 
 from app.schemas import (
     CheckIn,
@@ -11,12 +13,16 @@ from app.schemas import (
     DeviceUpdate,
     EventOut,
     HistoryOut,
+    InterfaceChangeOut,
+    InterfaceOut,
+    InterfaceSampleOut,
     ResultOut,
     Severity,
 )
 from app.services.devices import DeviceService
 from app.services.events import EventService
 from app.services.history import HistoryService
+from app.services.interfaces import ExportKind, InterfaceService
 
 router = APIRouter()
 
@@ -31,6 +37,24 @@ def _events(request: Request) -> EventService:
 
 def _history(request: Request) -> HistoryService:
     return request.app.state.container.history_service
+
+
+def _interfaces(request: Request) -> InterfaceService:
+    return request.app.state.container.interface_service
+
+
+_CHANGE_RANGES = {
+    "1h": timedelta(hours=1),
+    "24h": timedelta(hours=24),
+    "7d": timedelta(days=7),
+    "30d": timedelta(days=30),
+    "90d": timedelta(days=90),
+}
+_SAMPLE_RANGES = {k: _CHANGE_RANGES[k] for k in ("1h", "24h", "7d")}
+
+
+def _utc(ts: datetime) -> datetime:
+    return ts.replace(tzinfo=UTC) if ts.tzinfo is None else ts
 
 
 @router.get("/health")
@@ -122,3 +146,51 @@ async def get_history(
     request: Request, range: Literal["1h", "24h", "7d"] = "24h"
 ) -> HistoryOut:
     return HistoryOut(**await _history(request).get(range))
+
+
+@router.get("/devices/{device_id}/interfaces")
+async def list_interfaces(device_id: int, request: Request) -> list[InterfaceOut]:
+    return [InterfaceOut(**r) for r in await _interfaces(request).table(device_id)]
+
+
+# Registered before the "/{if_index}" routes below.
+@router.get("/devices/{device_id}/interfaces/export.csv")
+async def export_interfaces(
+    device_id: int,
+    request: Request,
+    what: ExportKind,
+    start: datetime,
+    end: datetime,
+    if_index: Annotated[list[int] | None, Query()] = None,
+) -> StreamingResponse:
+    start, end = _utc(start), _utc(end)
+    if start >= end:
+        raise HTTPException(status_code=422, detail="start must be before end")
+    filename, body = await _interfaces(request).export(device_id, what, if_index, start, end)
+    return StreamingResponse(
+        body,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/devices/{device_id}/interfaces/{if_index}/changes")
+async def interface_changes(
+    device_id: int,
+    if_index: int,
+    request: Request,
+    range: Literal["1h", "24h", "7d", "30d", "90d"] = "24h",
+) -> list[InterfaceChangeOut]:
+    rows = await _interfaces(request).changes(device_id, if_index, _CHANGE_RANGES[range])
+    return [InterfaceChangeOut(**r) for r in rows]
+
+
+@router.get("/devices/{device_id}/interfaces/{if_index}/samples")
+async def interface_samples(
+    device_id: int,
+    if_index: int,
+    request: Request,
+    range: Literal["1h", "24h", "7d"] = "24h",
+) -> list[InterfaceSampleOut]:
+    rows = await _interfaces(request).samples(device_id, if_index, _SAMPLE_RANGES[range])
+    return [InterfaceSampleOut(**r) for r in rows]

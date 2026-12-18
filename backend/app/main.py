@@ -42,7 +42,7 @@ from app.monitoring.traffic import TrafficSampler
 from app.services.devices import DeviceService, ValidationFailed
 from app.services.events import EventLogWriter, EventService
 from app.services.history import HistoryService, HistoryWriter
-from app.services.interfaces import InterfaceRecorder
+from app.services.interfaces import InterfaceRecorder, InterfaceService
 
 WEB_DIST = REPO_ROOT / "web" / "dist"
 
@@ -69,6 +69,7 @@ class Container:
     history: StatusHistoryRepository
     interfaces: InterfaceRepository
     interface_recorder: InterfaceRecorder
+    interface_service: InterfaceService
     history_writer: HistoryWriter
     history_service: HistoryService
 
@@ -109,6 +110,7 @@ def _build_container(
         bus,
         sampler=sampler,
     )
+    devices = DeviceService(device_repo, check_repo, monitor, store, bus, db)
     return Container(
         settings=settings,
         session_factory=session_factory,
@@ -119,11 +121,14 @@ def _build_container(
         snmp_client=snmp_client,
         http_pool=http_pool,
         broadcaster=broadcaster,
-        devices=DeviceService(device_repo, check_repo, monitor, store, bus, db),
+        devices=devices,
         events=EventService(event_repo, db),
         history=history_repo,
         interfaces=interface_repo,
         interface_recorder=interface_recorder,
+        interface_service=InterfaceService(
+            interface_repo, db, devices, settings.traffic_days, CHANGES_RETENTION
+        ),
         history_writer=history_writer,
         history_service=HistoryService(history_repo, device_repo, db),
     )

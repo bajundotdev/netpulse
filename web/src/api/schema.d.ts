@@ -181,6 +181,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/devices/{device_id}/interfaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Interfaces */
+        get: operations["list_interfaces_api_devices__device_id__interfaces_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/{device_id}/interfaces/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Interfaces */
+        get: operations["export_interfaces_api_devices__device_id__interfaces_export_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/{device_id}/interfaces/{if_index}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Interface Changes */
+        get: operations["interface_changes_api_devices__device_id__interfaces__if_index__changes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/{device_id}/interfaces/{if_index}/samples": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Interface Samples */
+        get: operations["interface_samples_api_devices__device_id__interfaces__if_index__samples_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stream": {
         parameters: {
             query?: never;
@@ -436,6 +504,82 @@ export interface components {
             overall: components["schemas"]["OverallHistoryOut"];
             /** Devices */
             devices: components["schemas"]["DeviceHistoryOut"][];
+        };
+        /** InterfaceChangeOut */
+        InterfaceChangeOut: {
+            /** If Index */
+            if_index: number;
+            /** Name */
+            name: string;
+            /**
+             * Ts
+             * Format: date-time
+             */
+            ts: string;
+            /** From Status */
+            from_status: string;
+            /** To Status */
+            to_status: string;
+            /** Duration Prev S */
+            duration_prev_s: number | null;
+            /** Note */
+            note: string | null;
+        };
+        /** InterfaceOut */
+        InterfaceOut: {
+            /** If Index */
+            if_index: number;
+            /** Name */
+            name: string;
+            /** Alias */
+            alias: string | null;
+            /** Speed Bps */
+            speed_bps: number | null;
+            /** Status */
+            status: string;
+            /**
+             * Status Since
+             * Format: date-time
+             */
+            status_since: string;
+            /** In Bps */
+            in_bps: number | null;
+            /** Out Bps */
+            out_bps: number | null;
+            /** In Err */
+            in_err: number | null;
+            /** Out Err */
+            out_err: number | null;
+            /** In Disc */
+            in_disc: number | null;
+            /** Out Disc */
+            out_disc: number | null;
+        };
+        /** InterfaceSampleOut */
+        InterfaceSampleOut: {
+            /** If Index */
+            if_index: number;
+            /**
+             * Ts
+             * Format: date-time
+             */
+            ts: string;
+            /** Status */
+            status: string;
+            /** In Bps */
+            in_bps: number;
+            /** Out Bps */
+            out_bps: number;
+            /** In Err */
+            in_err: number;
+            /** Out Err */
+            out_err: number;
+            /** In Disc */
+            in_disc: number;
+            /** Out Disc */
+            out_disc: number;
+            /** Speed Bps */
+            speed_bps: number | null;
         };
         /** OverallHistoryOut */
         OverallHistoryOut: {
@@ -1000,6 +1144,141 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HistoryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_interfaces_api_devices__device_id__interfaces_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterfaceOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_interfaces_api_devices__device_id__interfaces_export_csv_get: {
+        parameters: {
+            query: {
+                what: "changes" | "traffic";
+                start: string;
+                end: string;
+                if_index?: number[] | null;
+            };
+            header?: never;
+            path: {
+                device_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    interface_changes_api_devices__device_id__interfaces__if_index__changes_get: {
+        parameters: {
+            query?: {
+                range?: "1h" | "24h" | "7d" | "30d" | "90d";
+            };
+            header?: never;
+            path: {
+                device_id: number;
+                if_index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterfaceChangeOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    interface_samples_api_devices__device_id__interfaces__if_index__samples_get: {
+        parameters: {
+            query?: {
+                range?: "1h" | "24h" | "7d";
+            };
+            header?: never;
+            path: {
+                device_id: number;
+                if_index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterfaceSampleOut"][];
                 };
             };
             /** @description Validation Error */
