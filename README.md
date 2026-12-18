@@ -106,7 +106,7 @@ After pulling a new version, back up `data\` first, then run `run.bat` as usual:
 reinstalls the Python dependencies when `backend\requirements.txt` changed and rebuilds
 the UI when `web\package-lock.json` or the git commit changed (Node.js is needed for that
 rebuild). Without git, only `package-lock.json` is compared; after a source-only update
-delete `web\dist` (`rmdir /s /q web\dist`) so the UI is rebuilt.
+delete `web\dist` (`rmdir /s /q web\dist`) so the UI is rebuilt. This applies to an install updated by copying files (no git): `run.bat` only rebuilds when `package-lock.json` changes, so run `npm ci && npm run build` in `web\` (or delete `web\dist`) after every update.
 
 To stop, press `Ctrl+C` in the console window or close it.
 
@@ -244,7 +244,7 @@ From `web/`, run `npm run build`. Then start the backend **without** `NETPULSE_D
    an admin has shut it, or the switch's own word such as testing), speed, current
    in/out rate, errors and how long it has been in that state. Use the filter and the
    search box to narrow it down. Watched ports (the ones ticked on the SNMP tab) are
-   marked: only they raise alerts. Every other port is still shown and logged.
+   marked: only they raise alerts and event-log lines. Every other port still appears in the table and the interface change log, but never raises an alert or an event-log line. The name is the switch's ifDescr (for example `GigabitEthernet1/0/1`) and the description is its ifAlias.
 
 ### Interface history, chart and CSV export
 
@@ -259,7 +259,7 @@ with the note `changed while NetPulse was stopped`.
 time range, for all ports or only the ones shown. The file is UTF-8 with a BOM and comma
 separated, so Excel opens it directly. Every row has the time twice: `time_local` (the
 time zone of the PC running NetPulse, `YYYY-MM-DD HH:MM:SS`) and `time_utc` (ISO 8601
-with `Z`). Text that starts with `=`, `+`, `-` or `@` gets a leading `'` so Excel does
+with `Z`). Text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return (line break) gets a leading `'` so Excel does
 not run it as a formula.
 
 - Changes: `time_local, time_utc, device, interface, description, if_index, from_status,
