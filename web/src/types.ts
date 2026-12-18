@@ -94,6 +94,10 @@ export type DeviceOut = Omit<Schemas["DeviceOut"], "kind" | "liveness" | "snmp" 
 
 export type ResultOut = Schemas["ResultOut"];
 
+export type InterfaceOut = Schemas["InterfaceOut"];
+export type InterfaceChangeOut = Schemas["InterfaceChangeOut"];
+export type InterfaceSampleOut = Schemas["InterfaceSampleOut"];
+
 export type DeviceStatusOut = Omit<Schemas["DeviceStatusOut"], "status"> & { status: DeviceStatus };
 
 export type EventOut = Omit<Schemas["EventOut"], "status" | "previous_status"> & {

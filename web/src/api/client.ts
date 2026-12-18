@@ -8,6 +8,9 @@ import type {
   DeviceUpdate,
   EventOut,
   HistoryOut,
+  InterfaceChangeOut,
+  InterfaceOut,
+  InterfaceSampleOut,
   Range,
   ResultOut,
 } from "@/types";
@@ -90,6 +93,13 @@ export const listEvents = (params?: EventsQuery) => request<EventOut[]>("GET", "
 export const ackEvent = (id: number) => requestNoContent("POST", `/events/${id}/ack`);
 export const clearEvents = () => request<EventsCleared>("DELETE", "/events");
 export const getHistory = (range: Range) => request<HistoryOut>("GET", "/history", { params: { range } });
+export type ChangesRange = "1h" | "24h" | "7d" | "30d" | "90d";
+export type SamplesRange = "1h" | "24h" | "7d";
+export const listInterfaces = (id: number) => request<InterfaceOut[]>("GET", `/devices/${id}/interfaces`);
+export const interfaceChanges = (id: number, ifIndex: number, range: ChangesRange) =>
+  request<InterfaceChangeOut[]>("GET", `/devices/${id}/interfaces/${ifIndex}/changes`, { params: { range } });
+export const interfaceSamples = (id: number, ifIndex: number, range: SamplesRange) =>
+  request<InterfaceSampleOut[]>("GET", `/devices/${id}/interfaces/${ifIndex}/samples`, { params: { range } });
 
 // Compile-time checks against the generated schema: query parameters, the clear-events body, and
 // the response type of each JSON endpoint must agree with the types the functions return.
@@ -120,6 +130,15 @@ export type ApiEndpointChecks = Checks<[
   Narrows<Returns<typeof getStatus>, JsonBody<Op<"/api/status", "get">, 200>>,
   Narrows<Returns<typeof listEvents>, JsonBody<Op<"/api/events", "get">, 200>>,
   Narrows<Returns<typeof getHistory>, JsonBody<Op<"/api/history", "get">, 200>>,
+  Narrows<Returns<typeof listInterfaces>, JsonBody<Op<"/api/devices/{device_id}/interfaces", "get">, 200>>,
+  Narrows<
+    Returns<typeof interfaceChanges>,
+    JsonBody<Op<"/api/devices/{device_id}/interfaces/{if_index}/changes", "get">, 200>
+  >,
+  Narrows<
+    Returns<typeof interfaceSamples>,
+    JsonBody<Op<"/api/devices/{device_id}/interfaces/{if_index}/samples", "get">, 200>
+  >,
   NoContent<Op<"/api/devices/{device_id}", "delete">, 204>,
   NoContent<Op<"/api/checks/{check_id}", "delete">, 204>,
   NoContent<Op<"/api/events/{event_id}/ack", "post">, 204>,
