@@ -1,5 +1,5 @@
 import type { ChipTone } from "@/features/http";
-import type { LiveDevice, ResultOut } from "@/types";
+import type { LiveDevice, ResultOut, StatusPageOut, StatusPart } from "@/types";
 
 export type StatusNotice = {
   name: string;
@@ -39,7 +39,7 @@ function list<T>(v: unknown, read: (x: unknown) => T | null): T[] | null {
   return v.map(read).filter((x): x is T => x !== null);
 }
 
-export const statusPageResult = (device: Pick<LiveDevice, "results">): ResultOut | undefined =>
+const statusPageResult = (device: Pick<LiveDevice, "results">): ResultOut | undefined =>
   (device.results ?? []).find((r) => r.check_id == null && r.type === "status_page");
 
 // The value of the status-page result, checked at run time; null when absent or malformed.
@@ -80,7 +80,7 @@ export function safeLink(url: string | null | undefined): string | null {
   }
 }
 
-export const noticeTitle = (n: StatusNotice): string => (n.update ? `${n.name}: ${n.update}` : n.name);
+const noticeTitle = (n: StatusNotice): string => (n.update ? `${n.name}: ${n.update}` : n.name);
 
 const MAX_INCIDENT_CHIPS = 2;
 
@@ -88,7 +88,7 @@ export function statusChips(device: LiveDevice): { text: string; tone: ChipTone;
   if (device.kind !== "thirdparty") return [];
   const value = statusPageValue(device);
   if (!value) return [];
-  if (!value.reachable) return [{ text: "Status page unreachable", tone: "warn", title: undefined }];
+  if (!value.reachable) return [{ text: "Status page unreachable", tone: "warn" }];
   const tone: ChipTone = device.status === "DOWN" ? "bad" : "warn";
   const chips: { text: string; tone: ChipTone; title?: string }[] = value.incidents
     .slice(0, MAX_INCIDENT_CHIPS)
@@ -97,4 +97,73 @@ export function statusChips(device: LiveDevice): { text: string; tone: ChipTone;
     chips.push({ text: "Maintenance", tone: "neutral", title: value.maintenances.map(noticeTitle).join("; ") });
   }
   return chips;
+}
+
+export const PRESETS: readonly { name: string; url: string }[] = [
+  { name: "GitHub", url: "https://www.githubstatus.com" },
+  { name: "Cloudflare", url: "https://www.cloudflarestatus.com" },
+  { name: "Atlassian", url: "https://status.atlassian.com" },
+  { name: "Canva", url: "https://www.canvastatus.com" },
+  { name: "Claude", url: "https://status.claude.com" },
+  { name: "Docker", url: "https://www.dockerstatus.com" },
+  { name: "Dropbox", url: "https://status.dropbox.com" },
+  { name: "Duo", url: "https://status.duo.com" },
+  { name: "OpenAI", url: "https://status.openai.com" },
+  { name: "Zoom", url: "https://www.zoomstatus.com" },
+];
+
+// "githubstatus.com" → "https://githubstatus.com". An existing scheme is kept: the server refuses a wrong one.
+export function withScheme(url: string): string {
+  const text = url.trim();
+  if (text === "") return "";
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`;
+}
+
+const withoutSlash = (url: string) => (url.endsWith("/") ? url.slice(0, -1) : url);
+
+export const sameAddress = (a: string, b: string): boolean => withoutSlash(withScheme(a)) === withoutSlash(withScheme(b));
+
+export const presetFor = (url: string): { name: string; url: string } | undefined =>
+  withScheme(url) === "" ? undefined : PRESETS.find((p) => sameAddress(p.url, url));
+
+// Which parts of the page a service watches: all of it, or only the ticked ones.
+export type PartsChoice = { mode: "whole" | "parts"; picked: StatusPart[] };
+
+// What the server accepts.
+export const MAX_PARTS = 100;
+
+export type PartSection = { heading: string | null; parts: StatusPart[] };
+
+const NO_LONGER_LISTED = "No longer listed";
+
+// The page's parts: those without a group first, then the groups in the page's order. Picked parts
+// the page no longer lists end up last, so they can still be unticked.
+export function partSections(listed: StatusPageOut["parts"], picked: StatusPart[]): PartSection[] {
+  const ungrouped: StatusPart[] = [];
+  const groups = new Map<string, StatusPart[]>();
+  const known = new Set<string>();
+  for (const p of listed) {
+    known.add(p.id);
+    const part = { id: p.id, name: p.name };
+    if (p.group == null) ungrouped.push(part);
+    else groups.set(p.group, [...(groups.get(p.group) ?? []), part]);
+  }
+  const sections: PartSection[] = [];
+  if (ungrouped.length > 0) sections.push({ heading: null, parts: ungrouped });
+  for (const [heading, parts] of groups) sections.push({ heading, parts });
+  const gone = picked.filter((p) => !known.has(p.id));
+  if (gone.length > 0) sections.push({ heading: NO_LONGER_LISTED, parts: gone });
+  return sections;
+}
+
+// Keeps the parts whose name, or whose group's name, contains the text (any case).
+export function filterSections(sections: PartSection[], query: string): PartSection[] {
+  const q = query.trim().toLowerCase();
+  if (q === "") return sections;
+  const out: PartSection[] = [];
+  for (const s of sections) {
+    const parts = s.heading?.toLowerCase().includes(q) ? s.parts : s.parts.filter((p) => p.name.toLowerCase().includes(q));
+    if (parts.length > 0) out.push({ heading: s.heading, parts });
+  }
+  return out;
 }

@@ -286,6 +286,25 @@ describe("DeviceDetail HTTP results", () => {
       expect(open).toHaveAttribute("rel", "noreferrer");
     });
 
+    it("lists a maintenance notice under its own heading", () => {
+      const maint = page({
+        incidents: [],
+        maintenances: [{ name: "Database upgrade", status: "in_progress", update: "Read-only for a while", updated_at: null, url: null }],
+      });
+      setup({ device: vendor(maint) });
+      expect(screen.getByRole("heading", { name: "Maintenance" })).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Incidents" })).not.toBeInTheDocument();
+      expect(screen.getByText("Database upgrade")).toBeInTheDocument();
+      expect(screen.getByText("Read-only for a while")).toBeInTheDocument();
+      expect(screen.getByText("(in progress)")).toBeInTheDocument();
+    });
+
+    it("shows a major outage part in words and as a danger badge", () => {
+      const major = page({ parts: [{ id: "a", name: "Actions", status: "major_outage" }], more_parts: 0 });
+      setup({ device: vendor(major) });
+      expect(screen.getByText("Major outage")).toHaveClass("bg-red-500");
+    });
+
     it("shows the liveness line, a WARN result and no raw value", () => {
       setup({ device: vendor(page()) });
       expect(screen.getByText("Status page, read every 120s, 10000 ms timeout")).toBeInTheDocument();

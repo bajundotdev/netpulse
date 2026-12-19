@@ -116,6 +116,14 @@ describe("problemLine", () => {
     expect(problemLine(d)).toBe("DEGRADED: tcp/389 refused, tcp/88 timeout, tcp/445 failed");
   });
 
+  test("a degraded result that is ok says degraded, not failed", () => {
+    const d = dev({
+      status: "DEGRADED",
+      results: [{ type: "status_page", label: "Service status", ok: true, check_id: null, degraded: true }],
+    });
+    expect(problemLine(d)).toBe("DEGRADED: Service status degraded");
+  });
+
   test("other statuses give null", () => {
     expect(problemLine(dev({ status: "UP" }))).toBeNull();
     expect(problemLine(dev({ status: "PAUSED" }))).toBeNull();
