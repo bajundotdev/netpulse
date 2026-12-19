@@ -422,6 +422,7 @@ class ResultOut(BaseModel):
     reason: str | None = None
     value: Any = None
     slow: bool = False  # ok, but slower than the check's slow_ms
+    degraded: bool = False  # ok, but the service reports trouble or could not be judged
 
 
 class DeviceStatusOut(BaseModel):

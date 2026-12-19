@@ -275,3 +275,31 @@ def test_malformed_entries_are_skipped():
     page = parse_summary(doc)
     assert [p.id for p in page.parts] == ["b"]
     assert [n.name for n in page.incidents] == ["Real"]
+
+
+def repeated_names():
+    return summary(
+        components=[
+            part("g1", "Zoom Meetings", group=True),
+            part("g2", "Zoom Phone", group=True),
+            part("a", "Audio", "major_outage", group_id="g1"),
+            part("b", "Audio", "partial_outage", group_id="g2"),
+            part("c", "Video", "degraded_performance", group_id="g1"),
+        ]
+    )
+
+
+def test_repeated_part_names_carry_their_group_when_chosen():
+    picked = [{"id": "a", "name": "Audio"}, {"id": "c", "name": "Video"}]
+    verdict = decide(parse_summary(repeated_names()), picked)
+    assert verdict.reason == "Audio (Zoom Meetings) major outage, Video degraded performance"
+    assert [p["name"] for p in verdict.value["parts"]] == ["Audio (Zoom Meetings)", "Video"]
+
+
+def test_repeated_part_names_carry_their_group_for_the_whole_service():
+    verdict = decide(parse_summary(repeated_names()))
+    assert [p["name"] for p in verdict.value["parts"]] == [
+        "Audio (Zoom Meetings)",
+        "Audio (Zoom Phone)",
+        "Video",
+    ]

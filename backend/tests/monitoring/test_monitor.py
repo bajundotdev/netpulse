@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -32,7 +33,7 @@ class FakeChecker:
         r = self.results[0] if len(self.results) == 1 else self.results.pop(0)
         if isinstance(r, Exception):
             raise r
-        return CheckResult(r.type, r.label, r.ok, r.check_id, r.latency_ms, r.reason, r.value)
+        return replace(r)
 
 
 def ok(latency=5.0):
@@ -709,3 +710,90 @@ async def test_http_liveness_non_http_checks_still_resolve_first():
     assert liveness.ok
     assert not r.ok and r.reason == "dns" and r.label == "tcp/443" and r.check_id == 3
     assert tcp.calls == 0
+
+
+# --- third-party status page ---------------------------------------------------------------
+
+
+def sp_result(ok=True, degraded=False, reason=None):
+    return CheckResult(CheckType.STATUS_PAGE, "Service status", ok, reason=reason, degraded=degraded)
+
+
+def sp_device(**kw):
+    kw.setdefault("liveness", "status_page")
+    kw.setdefault("url", "https://www.githubstatus.com")
+    kw.setdefault("fail_threshold", 1)
+    kw.setdefault("name", "GitHub")
+    return device(**kw)
+
+
+def build_sp(builder, resolver=None, **mkw):
+    factory = CheckerFactory()
+    factory.register(CheckType.STATUS_PAGE, builder)
+    store = StatusStore()
+    bus = RecordingBus()
+    mon = Monitor(factory, store, bus, resolver=resolver or fake_resolver, clock=make_clock(),
+                  restart_delay_s=0, stagger_s=0, **mkw)
+    return mon, store, bus
+
+
+async def test_status_page_never_resolves_the_name_locally():
+    async def no_dns(host):
+        raise ResolveError("no dns")
+
+    calls = []
+
+    async def counting(host):
+        calls.append(host)
+        return await no_dns(host)
+
+    mon, store, _ = build_sp(lambda c, d: FakeChecker([sp_result()]), resolver=counting)
+    await mon.run_cycle(sp_device())
+    assert calls == []
+    assert store.state(1).status is DeviceStatus.UP
+
+
+async def test_status_page_critical_is_down_in_the_first_cycle():
+    mon, store, _ = build_sp(
+        lambda c, d: FakeChecker([sp_result(ok=False, reason="Major System Outage")])
+    )
+    await mon.run_cycle(sp_device())
+    assert store.state(1).status is DeviceStatus.DOWN
+
+
+async def test_status_page_degraded_result_is_degraded():
+    mon, store, _ = build_sp(
+        lambda c, d: FakeChecker([sp_result(degraded=True, reason="Partially Degraded")])
+    )
+    await mon.run_cycle(sp_device())
+    assert store.state(1).status is DeviceStatus.DEGRADED
+
+
+async def test_status_page_checker_that_raises_is_degraded_not_down():
+    mon, store, bus = build_sp(lambda c, d: FakeChecker([RuntimeError("bug")]))
+    results = await mon.run_cycle(sp_device())
+    assert store.state(1).status is DeviceStatus.DEGRADED
+    assert results[0].ok and results[0].degraded and results[0].value == {"reachable": False}
+    assert results[0].reason.startswith("unknown, couldn't reach status page")
+
+
+async def test_status_page_checker_that_overruns_is_degraded_not_down():
+    mon, store, _ = build_sp(lambda c, d: FakeChecker([sp_result()], delay=5))
+    results = await mon.run_cycle(sp_device(timeout_ms=10))
+    assert store.state(1).status is DeviceStatus.DEGRADED
+    assert results[0].reason == "unknown, couldn't reach status page (timeout)"
+
+
+async def test_status_page_factory_that_cannot_build_is_degraded_not_down():
+    def broken(check, device):
+        raise ValueError("no pool")
+
+    mon, store, _ = build_sp(broken)
+    await mon.run_cycle(sp_device())
+    assert store.state(1).status is DeviceStatus.DEGRADED
+
+
+async def test_status_page_device_has_no_certificate_events():
+    mon, _, bus = build_sp(lambda c, d: FakeChecker([sp_result()]))
+    await mon.run_cycle(sp_device())
+    assert [e.kind for e in bus.of("domain_event")] == [EventKind.STATUS_CHANGE]

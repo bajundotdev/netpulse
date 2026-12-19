@@ -4,6 +4,7 @@ from app.domain.models import CheckConfig, CheckType, DeviceConfig
 from app.monitoring.checkers.base import Checker
 from app.monitoring.checkers.http import CertReader, HttpChecker, HttpClientPool
 from app.monitoring.checkers.ping import PingChecker
+from app.monitoring.checkers.status_page import StatusPageChecker
 from app.monitoring.checkers.snmp import SnmpIfChecker, SnmpOidChecker, SnmpUptimeChecker
 from app.monitoring.checkers.tcp import TcpChecker
 from app.monitoring.snmp_client import PysnmpClient, SnmpClient
@@ -56,6 +57,12 @@ def default_factory(
     factory.register(
         CheckType.HTTP,
         lambda check, device: HttpChecker(check.params, check.secret, pool, cert_reader),
+    )
+    factory.register(
+        CheckType.STATUS_PAGE,
+        lambda check, device: StatusPageChecker(
+            str(check.params["url"]), tuple(check.params.get("parts") or ()), pool
+        ),
     )
     factory.register(CheckType.PING, lambda check, device: PingChecker())
     factory.register(CheckType.TCP, lambda check, device: TcpChecker(int(check.params["port"])))

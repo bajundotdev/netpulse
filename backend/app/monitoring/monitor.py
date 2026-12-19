@@ -19,6 +19,7 @@ from app.domain.models import (
 from app.domain.state import DeviceState, next_state, paused_state
 from app.infra.bus import EventBus
 from app.monitoring.checkers.http import check_error_reason
+from app.monitoring.checkers.status_page import StatusPageError, unknown_result
 from app.monitoring.factory import CheckerFactory
 from app.monitoring.resolve import ResolveError, resolve_host
 from app.monitoring.status_store import StatusStore
@@ -162,17 +163,23 @@ class Monitor:
             )
         except asyncio.CancelledError:
             raise
-        except TimeoutError:
-            result = CheckResult(check.type, _liveness_label(check), False, reason="timeout")
         except Exception as e:
-            # A check with a secret never lets exception text through unfiltered (it can embed
-            # the request headers): same opaque/scrub policy as the HTTP checker.
-            reason = (
-                check_error_reason(e, check.params, check.secret)
-                if check.secret
-                else f"error: {e}"
-            )
-            result = CheckResult(check.type, _liveness_label(check), False, reason=reason)
+            if check.type is CheckType.STATUS_PAGE:
+                # Whatever failed here is ours (network, proxy, code), never the vendor's: the
+                # service is unknown, not Down.
+                reason = check_error_reason(e, {}, None)
+                result = unknown_result(StatusPageError(reason, reached=False))
+            elif isinstance(e, TimeoutError):
+                result = CheckResult(check.type, _liveness_label(check), False, reason="timeout")
+            else:
+                # A check with a secret never lets exception text through unfiltered (it can
+                # embed the request headers): same opaque/scrub policy as the HTTP checker.
+                reason = (
+                    check_error_reason(e, check.params, check.secret)
+                    if check.secret
+                    else f"error: {e}"
+                )
+                result = CheckResult(check.type, _liveness_label(check), False, reason=reason)
         if result.check_id is None:
             result.check_id = check.id
         return result
@@ -185,7 +192,7 @@ class Monitor:
     async def _run_checks(self, device: DeviceConfig) -> list[CheckResult]:
         liveness_cfg = device.liveness_check()
         others = [c for c in device.checks if c.enabled]
-        if liveness_cfg.type is CheckType.HTTP:
+        if liveness_cfg.type in (CheckType.HTTP, CheckType.STATUS_PAGE):
             return await self._run_http_liveness(device, liveness_cfg, others)
         try:
             host = await self._resolve(device)
@@ -204,9 +211,10 @@ class Monitor:
     async def _run_http_liveness(
         self, device: DeviceConfig, liveness_cfg: CheckConfig, others: list[CheckConfig]
     ) -> list[CheckResult]:
-        """HTTP liveness skips the local pre-resolve: the HTTP checker resolves the URL itself, or
-        sends it through HTTPS_PROXY where external names only resolve at the proxy. Only the
-        other kinds of checks (TCP, SNMP) still need the address, resolved after liveness."""
+        """HTTP and status page liveness skip the local pre-resolve: the checker resolves the URL
+        itself, or sends it through HTTPS_PROXY where external names only resolve at the proxy.
+        Only the other kinds of checks (TCP, SNMP) still need the address, resolved after
+        liveness."""
         liveness = await self._run_one(liveness_cfg, device, device.host)
         if not liveness.ok:
             return [liveness]

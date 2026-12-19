@@ -5,6 +5,7 @@ Pure functions only: fetching the JSON is the checker's job.
 
 import html
 import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -207,6 +208,11 @@ def _part_level(status: str) -> Level:
 def decide(page: StatusPage, picked: Sequence[Mapping[str, str]] = ()) -> Verdict:
     chosen_ids = {p["id"] for p in picked}
     by_id = {p.id: p for p in page.parts}
+    name_count = Counter(p.name for p in page.parts)
+
+    def label(p: Part) -> str:
+        # Zoom and Duo repeat part names across groups: show the group only where it tells apart.
+        return f"{p.name} ({p.group})" if p.group and name_count[p.name] > 1 else p.name
 
     def touches(n: Notice) -> bool:
         # A notice that names no parts may be about everything, so it stays.
@@ -223,16 +229,17 @@ def decide(page: StatusPage, picked: Sequence[Mapping[str, str]] = ()) -> Verdic
         for i, want in enumerate(picked):
             found = by_id.get(want["id"])
             if found is None:
+                # "missing" is our own word for a chosen part the page no longer lists.
                 shown.append({"id": want["id"], "name": want["name"], "status": "missing"})
                 failing.append((1, len(order) + i, f"{want['name']} is no longer listed"))
                 part_level: Level = "degraded"
             else:
-                shown.append({"id": found.id, "name": found.name, "status": found.status})
+                shown.append({"id": found.id, "name": label(found), "status": found.status})
                 part_level = _part_level(found.status)
                 if part_level != "up":
                     rank = 0 if found.status == "major_outage" else 1
                     failing.append(
-                        (rank, order[found.id], f"{found.name} {_word(found.status)}")
+                        (rank, order[found.id], f"{label(found)} {_word(found.status)}")
                     )
             if part_level == "down" or (part_level == "degraded" and level == "up"):
                 level = part_level
@@ -254,7 +261,9 @@ def decide(page: StatusPage, picked: Sequence[Mapping[str, str]] = ()) -> Verdic
             if incidents:
                 reason += f" – {incidents[0].name}"
         broken = [p for p in page.parts if p.status != "operational"]
-        shown = [{"id": p.id, "name": p.name, "status": p.status} for p in broken[:MAX_WHOLE_PARTS]]
+        shown = [
+            {"id": p.id, "name": label(p), "status": p.status} for p in broken[:MAX_WHOLE_PARTS]
+        ]
         more = max(0, len(broken) - MAX_WHOLE_PARTS)
 
     return Verdict(

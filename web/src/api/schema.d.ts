@@ -626,6 +626,11 @@ export interface components {
              * @default false
              */
             slow?: boolean;
+            /**
+             * Degraded
+             * @default false
+             */
+            degraded?: boolean;
         };
         /**
          * SnmpIn
