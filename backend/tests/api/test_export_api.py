@@ -42,6 +42,19 @@ def test_export_bad_range(client):
     assert r.json()["detail"] == "start must be before end"
 
 
+@pytest.mark.parametrize(
+    "start,end",
+    [
+        ("0001-01-01T00:00:00+08:00", "2026-12-02T12:30:00"),
+        ("2026-12-01T00:00:00", "9999-12-31T23:59:00Z"),
+    ],
+)
+def test_export_dates_out_of_limits(client, start, end):
+    r = client.get("/api/export.zip", params={"start": start, "end": end, "include": ["events"]})
+    assert r.status_code == 422
+    assert r.json()["detail"] == "dates must be between 1970 and 2100"
+
+
 def test_export_unknown_part(client):
     r = client.get("/api/export.zip", params={**RANGE, "include": ["passwords"]})
     assert r.status_code == 422
@@ -95,3 +108,21 @@ def test_temp_file_removed(settings, client, tracked, monkeypatch):
         assert c.get("/api/export.zip", params=params).status_code == 500
     assert len(tracked) == 3
     assert not os.path.exists(tracked[2])
+
+
+def test_locked_temp_file_does_not_break_download(client, tracked, monkeypatch):
+    real = os.unlink
+
+    def locked(path, *args, **kwargs):
+        if path in tracked:
+            raise PermissionError(13, "in use")
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "unlink", locked)
+    r = client.get("/api/export.zip", params={**RANGE, "include": ["events"]})
+    assert r.status_code == 200
+    assert "README.txt" in zipfile.ZipFile(io.BytesIO(r.content)).namelist()
+    monkeypatch.undo()
+    for path in tracked:
+        if os.path.exists(path):
+            os.unlink(path)

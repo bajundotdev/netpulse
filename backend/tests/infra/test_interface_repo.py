@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 
 from app.domain.interfaces import IfChange, IfSample, IfState
 from app.infra.db import InterfaceChangeRow, InterfaceRow, InterfaceSampleRow, make_session_factory
@@ -104,6 +104,28 @@ def test_iter_samples_chunk_splits_shared_timestamp(repo, chunk):
     repo.add_samples(1, batch, {})
     got = list(repo.iter_samples(1, None, at(0), at(2), chunk=chunk))
     assert [(r["ts"], r["if_index"]) for r in got] == [(at(m), i) for m in range(3) for i in (1, 2, 3)]
+
+
+def test_iter_samples_pages_do_not_rescan_the_window(repo, session_factory):
+    # many rows share a timestamp and straddle chunk borders; each row comes once, in order
+    batch = [sample(i, at(m)) for m in range(4) for i in range(1, 6)]
+    repo.add_samples(1, batch, {})
+    seen: list[tuple] = []
+
+    def record(conn, cursor, statement, parameters, context, executemany):
+        if "interface_samples" in statement and statement.lstrip().startswith("SELECT"):
+            seen.append(parameters)
+
+    engine = session_factory.kw["bind"]
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        got = list(repo.iter_samples(1, None, at(0), at(3), chunk=3))
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+    assert [(r["ts"], r["if_index"]) for r in got] == [(at(m), i) for m in range(4) for i in range(1, 6)]
+    # every page after the first starts at the last timestamp read, not at the window start
+    lows = [p[1] for p in seen]
+    assert len(set(lows)) == 4 and lows == sorted(lows)
 
 
 def test_meta_ignores_unknown_index(repo):

@@ -1,4 +1,4 @@
-import contextlib
+import logging
 import os
 import tempfile
 from datetime import UTC, datetime, timedelta
@@ -28,6 +28,7 @@ from app.services.export import ExportService, Part
 from app.services.history import HistoryService
 from app.services.interfaces import ExportKind, InterfaceService
 
+log = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -65,6 +66,28 @@ def _utc(ts: datetime) -> datetime:
     return ts.replace(tzinfo=UTC) if ts.tzinfo is None else ts
 
 
+_EXPORT_MIN = datetime(1970, 1, 2, tzinfo=UTC)
+_EXPORT_MAX = datetime(2100, 1, 1, tzinfo=UTC)
+
+
+def _in_export_limits(*times: datetime) -> bool:
+    try:
+        return all(_EXPORT_MIN <= t <= _EXPORT_MAX for t in times)
+    except OverflowError:  # an offset pushes a year-1 or year-9999 date out of range
+        return False
+
+
+def _unlink_quietly(path: str) -> None:
+    """Remove a temporary file. Windows refuses while a reader still holds it; that must
+    not turn a finished download into an error."""
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        log.warning("could not remove temporary file %s", path, exc_info=True)
+
+
 class _TempFileResponse(FileResponse):
     """Deletes its file once the response is done. Unlike `background`, this also runs when
     FileResponse returns early (bad Range header) or the request is cancelled."""
@@ -73,8 +96,7 @@ class _TempFileResponse(FileResponse):
         try:
             await super().__call__(scope, receive, send)
         finally:
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(self.path)
+            _unlink_quietly(self.path)
 
 
 @router.get("/health")
@@ -224,6 +246,8 @@ async def export_zip(
     include: Annotated[list[Part] | None, Query()] = None,
 ) -> FileResponse:
     start, end = _utc(start), _utc(end)
+    if not _in_export_limits(start, end):
+        raise HTTPException(status_code=422, detail="dates must be between 1970 and 2100")
     if start >= end:
         raise HTTPException(status_code=422, detail="start must be before end")
     if not include:
@@ -239,7 +263,6 @@ async def export_zip(
         finally:
             tmp.close()
     except BaseException:
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink(path)
+        _unlink_quietly(path)
         raise
     return _TempFileResponse(path, media_type="application/zip", filename=service.filename(start, end))

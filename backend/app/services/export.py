@@ -1,6 +1,4 @@
 import asyncio
-import csv
-import io
 import re
 import zipfile
 from collections.abc import Callable
@@ -39,9 +37,9 @@ _DEVICE_COLUMNS = (
 )
 _FILES: dict[Part, tuple[str, tuple[str, ...], str]] = {
     "events": ("events.csv", _EVENT_COLUMNS, "oldest first"),
-    "status": ("status-history.csv", _STATUS_COLUMNS, "by device, then oldest first"),
-    "changes": ("interface-changes.csv", CHANGES_COLUMNS, "by device, then oldest first"),
-    "traffic": ("interface-traffic.csv", TRAFFIC_COLUMNS, "by device, then oldest first"),
+    "status": ("status-history.csv", _STATUS_COLUMNS, "by device id, then oldest first"),
+    "changes": ("interface-changes.csv", CHANGES_COLUMNS, "by device name, then oldest first"),
+    "traffic": ("interface-traffic.csv", TRAFFIC_COLUMNS, "by device name, then oldest first"),
     "devices": ("devices.csv", _DEVICE_COLUMNS, "by id"),
 }
 _USERINFO = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*://)[^/?#]*@")
@@ -56,10 +54,8 @@ def _yes(flag: bool) -> str:
     return "yes" if flag else "no"
 
 
-def _emit(fh, text: str) -> int:
-    """Write `text` (whole CSV rows) to a ZIP entry; returns the number of rows."""
+def _emit(fh, text: str) -> None:
     fh.write(text.encode("utf-8"))
-    return sum(1 for _ in csv.reader(io.StringIO(text, newline="")))
 
 
 class ExportService:
@@ -127,8 +123,9 @@ class ExportService:
                     await asyncio.to_thread(fh.write, text.encode("utf-8"))
             else:
                 await asyncio.to_thread(_emit, fh, CSV_BOM + _line(*columns))
-                async for text in chunks:
-                    rows += await asyncio.to_thread(_emit, fh, text)
+                async for text, n in chunks:  # whole CSV rows and how many there are
+                    await asyncio.to_thread(_emit, fh, text)
+                    rows += n
         finally:
             await asyncio.to_thread(fh.close)
         return rows
@@ -152,7 +149,7 @@ class ExportService:
             page = await self._run(self._events.page, start, end, after_id, self._chunk)
             if page:
                 after_id = page[-1]["id"]
-                yield "".join(self._event_line(r, names) for r in page)
+                yield "".join(self._event_line(r, names) for r in page), len(page)
             if len(page) < self._chunk:
                 return
 
@@ -172,7 +169,7 @@ class ExportService:
             if page:
                 last = page[-1]
                 after = (last["device_id"], last["ts"], last["id"])
-                yield "".join(self._status_line(r, names) for r in page)
+                yield "".join(self._status_line(r, names) for r in page), len(page)
             if len(page) < self._chunk:
                 return
 
@@ -183,8 +180,8 @@ class ExportService:
     async def _interface_chunks(self, what, start, end, now, devices):
         start = max(start, now - self._interfaces.retention(what))
         for row in sorted((d for d, _, _ in devices), key=lambda d: d.name):
-            async for text in self._interfaces.lines(row.id, row.name, what, start, end):
-                yield text
+            async for text, n in self._interfaces.lines(row.id, row.name, what, start, end):
+                yield text, n
 
     def _read_devices(self) -> list[tuple]:
         """Devices with their secret flags and enabled check types: decrypts, so DB thread."""
@@ -199,7 +196,8 @@ class ExportService:
 
     async def _device_chunks(self, devices):
         for i in range(0, len(devices), self._chunk):
-            yield "".join(self._device_line(*d) for d in devices[i : i + self._chunk])
+            batch = devices[i : i + self._chunk]
+            yield "".join(self._device_line(*d) for d in batch), len(batch)
 
     def _device_line(self, row, flags: dict[str, bool], check_types: list[str]) -> str:
         return _line(
@@ -214,6 +212,12 @@ class ExportService:
             row.created_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
         )
 
+    def _zone(self, now: datetime) -> str:
+        """Zone name and its UTC offset at export time, such as `PST (UTC-08:00)`."""
+        local = now.astimezone(self._tz)
+        off = local.strftime("%z")
+        return f"{local.tzname()} (UTC{off[:3]}:{off[3:]})"
+
     def _readme(self, start: datetime, end: datetime, now: datetime, counts: dict[str, int]) -> str:
         def when(t: datetime) -> str:
             local, utc = _times(t, self._tz)
@@ -225,7 +229,7 @@ class ExportService:
             "",
             f"Period: {when(start)} to {when(end)}",
             f"Generated: {when(now)}",
-            f"Time zone: {now.astimezone(self._tz).tzname()}",
+            f"Time zone: {self._zone(now)}",
             "",
             "How long each log is kept:",
             "  events: until cleared",

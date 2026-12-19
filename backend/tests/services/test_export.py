@@ -119,6 +119,11 @@ async def test_interface_files_match_per_switch_export(env):
     other = env.devices.create({"name": "SW0", "host": "10.0.0.3"}).id
     t = NOW - timedelta(hours=3)
     env.if_repo.save_states(did, {1: IfState("Gi0/1", "Up", t), 2: IfState("Gi0/2", "Up", t)}, t)
+    env.if_repo.save_states(other, {1: IfState("Fa0/1", "Up", t)}, t)
+    env.if_repo.add_changes(other, [IfChange(1, "Fa0/1", NOW - timedelta(minutes=45), "Up", "Down", 5.0, None)])
+    env.if_repo.add_samples(
+        other, [IfSample(1, NOW - timedelta(minutes=2), "Up", 1.0, 1.0, 0, 0, 0, 0, None)], {}
+    )
     env.if_repo.add_changes(
         did,
         [
@@ -148,8 +153,10 @@ async def test_interface_files_match_per_switch_export(env):
             expected.reverse()
         assert [r for r in rows(z, name)[1:] if r[2] == "SW1"] == expected
         assert len(expected) == 3
-    assert counts == {"interface-changes.csv": 3, "interface-traffic.csv": 3}
-    assert other  # SW0 has no rows but is still walked
+    assert counts == {"interface-changes.csv": 4, "interface-traffic.csv": 4}
+    # interface files go by device name: SW0 before SW1, though SW1 has the lower id
+    for name in ("interface-changes.csv", "interface-traffic.csv"):
+        assert [r[2] for r in rows(z, name)[1:]] == ["SW0"] + ["SW1"] * 3
 
 
 async def test_devices_csv_has_no_secrets(env):
@@ -253,12 +260,57 @@ async def test_counts_and_readme_rows(env):
         assert line in readme
     assert "interface-traffic.csv" not in readme.split("Columns")[0]
     assert "2026-12-01 01:00" in readme and "2026-12-01T00:00:00Z" in readme
-    assert "Europe/Berlin" in readme or "CET" in readme
+    assert "Time zone: CET (UTC+01:00)" in readme.split("\r\n")
     assert "only holds what still exists" in readme
     assert "oldest first" in readme
+    assert "  status-history.csv: time_local, time_utc, device, status (by device id, then oldest first)" in readme
 
 
 def test_filename(env):
     svc, _ = env.service()
     name = svc.filename(datetime(2026, 12, 1, tzinfo=UTC), datetime(2026, 12, 18, 14, 5, tzinfo=UTC))
     assert name == "netpulse-export-20261201-0000-20261218-1405.zip"
+
+
+async def test_readme_orders_and_zone_offset(env):
+    env.devices.create({"name": "A", "host": "10.0.0.1"})
+    z, _ = await env.zip(tz=ZoneInfo("Asia/Kolkata"))
+    lines = z.read("README.txt").decode().split("\r\n")
+    assert "Time zone: IST (UTC+05:30)" in lines
+    ends = {ln.split(":")[0].strip(): ln.rsplit("(", 1)[1] for ln in lines if ln.startswith("  ") and "(" in ln and "," in ln}
+    assert ends["status-history.csv"] == "by device id, then oldest first)"
+    assert ends["interface-changes.csv"] == "by device name, then oldest first)"
+    assert ends["interface-traffic.csv"] == "by device name, then oldest first)"
+    assert ends["events.csv"] == "oldest first)"
+    assert ends["devices.csv"] == "by id)"
+
+
+async def test_old_rows_follow_each_log_retention(env):
+    did = env.devices.create({"name": "A", "host": "10.0.0.1"}).id
+    old40, old100 = NOW - timedelta(days=40), NOW - timedelta(days=100)
+    env.event(did, "old", old40)
+    env.history.add(did, "DOWN", old40)
+    env.history.add(did, "UP", NOW - timedelta(days=1))
+    env.if_repo.add_changes(
+        did,
+        [
+            IfChange(1, "Gi1", old100, "Up", "Down", 1.0, None),
+            IfChange(1, "Gi1", NOW - timedelta(days=80), "Down", "Up", 2.0, None),
+        ],
+    )
+    z, counts = await env.zip({"events", "status", "changes"}, window=(NOW - timedelta(days=120), NOW))
+    assert [r[7] for r in rows(z, "events.csv")[1:]] == ["old"]
+    assert [r[3] for r in rows(z, "status-history.csv")[1:]] == ["UP"]
+    assert [r[7] for r in rows(z, "interface-changes.csv")[1:]] == ["Up"]
+    assert counts["interface-changes.csv"] == 1
+
+
+async def test_note_over_csv_field_limit(env):
+    did = env.devices.create({"name": "A", "host": "10.0.0.1"}).id
+    note = "x" * 140_000
+    env.if_repo.add_changes(did, [IfChange(1, "Gi1", NOW - timedelta(hours=1), "Up", "Down", 1.0, note)])
+    z, counts = await env.zip({"changes"})
+    assert counts == {"interface-changes.csv": 1}
+    text = z.read("interface-changes.csv").decode("utf-8")
+    assert note in text
+    assert "interface-changes.csv: 1 rows" in z.read("README.txt").decode()

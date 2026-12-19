@@ -208,7 +208,7 @@ class InterfaceService:
         end: datetime,
     ) -> AsyncIterator[str]:
         yield CSV_BOM + _line(*(CHANGES_COLUMNS if what == "changes" else TRAFFIC_COLUMNS))
-        async for part in self.lines(
+        async for part, _ in self.lines(
             device_id, device_name, what, start, end, if_indexes=if_indexes, oldest_first=False
         ):
             yield part
@@ -223,8 +223,9 @@ class InterfaceService:
         *,
         if_indexes: list[int] | None = None,
         oldest_first: bool = True,
-    ) -> AsyncIterator[str]:
-        """CSV data lines only (no BOM, no header), in chunks of whole rows. The window is not
+    ) -> AsyncIterator[tuple[str, int]]:
+        """CSV data lines only (no BOM, no header), in chunks of whole rows, each with its row
+        count (so a caller need not parse the text again). The window is not
         clamped here. Changes come newest first unless `oldest_first`; samples are always
         oldest first."""
         current = {r["if_index"]: r for r in await self._run(self._repo.current, device_id)}
@@ -233,7 +234,7 @@ class InterfaceService:
             if oldest_first:
                 rows.reverse()
             for chunk in _batched(rows, self._chunk):
-                yield "".join(self._change_line(device_name, current, r) for r in chunk)
+                yield "".join(self._change_line(device_name, current, r) for r in chunk), len(chunk)
             return
         it = self._repo.iter_samples(device_id, if_indexes, start, end, chunk=self._chunk)
         while True:
@@ -241,7 +242,7 @@ class InterfaceService:
             chunk = await self._run(_take, it, self._chunk)
             if not chunk:
                 return
-            yield "".join(self._sample_line(device_name, current, r) for r in chunk)
+            yield "".join(self._sample_line(device_name, current, r) for r in chunk), len(chunk)
 
     def _change_line(self, device: str, current: dict[int, dict], r: dict) -> str:
         local, utc = _times(r["ts"], self._tz)
