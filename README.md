@@ -263,13 +263,13 @@ From `web/`, run `npm run build`. Then start the backend **without** `NETPULSE_D
    title keeps flashing). **Mute alarm** on a down device's card, list row or Details
    window silences just that one until it recovers; mutes are kept per browser and through a
    NetPulse restart. The first click, tap or key press on the page arms the sound.
-   Scrollbars show while you scroll or move the mouse, and hide after a second.
 6. For a switch with the SNMP *interfaces* check on, open **Details**. The **Interfaces**
    section lists every port with its name, description, status (Up, Down, Disabled when
    an admin has shut it, or the switch's own word such as testing), speed, current
    in/out rate, errors and how long it has been in that state. Use the filter and the
    search box to narrow it down. Watched ports (the ones ticked on the SNMP tab) are
    marked: only they raise alerts and event-log lines. Every other port still appears in the table and the interface change log, but never raises an alert or an event-log line. The name is the switch's ifDescr (for example `GigabitEthernet1/0/1`) and the description is its ifAlias.
+7. Scrollbars show while you scroll or move the mouse, and hide after a second.
 
 ### Interface history, chart and CSV export
 

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Attach = (element: HTMLElement | null) => () => void;
@@ -124,5 +125,12 @@ describe("attachScrollbars", () => {
     expect(() => attach(null)()).not.toThrow();
     await tick();
     expect(factory).not.toHaveBeenCalled();
+  });
+});
+
+describe("overlayScrollbars.css", () => {
+  it("keeps fixed windows fixed against the library's position: relative", () => {
+    const css = readFileSync(new URL("./overlayScrollbars.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\[data-overlayscrollbars\]\.fixed\s*\{\s*position:\s*fixed;/);
   });
 });

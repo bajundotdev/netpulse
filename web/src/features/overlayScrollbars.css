@@ -21,3 +21,9 @@
     transition: none;
   }
 }
+
+/* The library sets position: relative on every area it draws on, in an unlayered rule that beats
+   Tailwind's layered .fixed and would push the windows off screen. */
+[data-overlayscrollbars].fixed {
+  position: fixed;
+}
