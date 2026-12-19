@@ -4,6 +4,7 @@ import "./index.css";
 import App from "./App";
 import { createAlarm } from "@/features/alarm";
 import { armAudioOnFirstGesture, createAlerter } from "@/features/alerts";
+import { attachScrollbars } from "@/features/scrollbars";
 import { MonitorProvider } from "./state/MonitorContext";
 import { MuteProvider } from "./state/MuteContext";
 import { applyTheme, readTheme } from "./state/theme";
@@ -32,3 +33,6 @@ createRoot(rootElement).render(
     </MonitorProvider>
   </StrictMode>,
 );
+
+// After the first render: the library loads in the background, native scrolling covers the gap.
+attachScrollbars(document.body);

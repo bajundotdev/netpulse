@@ -117,6 +117,14 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+    /* Thin native bar until the scrollbar library has loaded, or if it never does. */
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--foreground) 30%, transparent) transparent;
+    }
+  /* The library sets its own overflow on <html>, and Radix only locks <body>: keep the page
+     still behind an open dialog. */
+  html:has(> body[data-scroll-locked]) {
+    overflow: hidden !important;
     }
   body {
     @apply bg-background text-foreground;

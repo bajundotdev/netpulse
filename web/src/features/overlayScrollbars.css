@@ -1,0 +1,23 @@
+/* Thin handle that floats over the content, tinted from the theme so it follows light and dark. */
+.os-theme-netpulse {
+  --os-size: 10px;
+  --os-padding-perpendicular: 2px;
+  --os-padding-axis: 2px;
+  --os-track-border-radius: 10px;
+  --os-handle-border-radius: 10px;
+  --os-handle-interactive-area-offset: 4px;
+  --os-track-bg: transparent;
+  --os-track-bg-hover: transparent;
+  --os-track-bg-active: transparent;
+  --os-handle-bg: color-mix(in oklab, var(--foreground) 30%, transparent);
+  --os-handle-bg-hover: color-mix(in oklab, var(--foreground) 45%, transparent);
+  --os-handle-bg-active: color-mix(in oklab, var(--foreground) 60%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .os-theme-netpulse.os-scrollbar,
+  .os-theme-netpulse .os-scrollbar-track,
+  .os-theme-netpulse .os-scrollbar-handle {
+    transition: none;
+  }
+}
