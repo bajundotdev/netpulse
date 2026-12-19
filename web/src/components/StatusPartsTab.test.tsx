@@ -114,7 +114,7 @@ describe("StatusPartsTab", () => {
   it("shows the blocked-save message it is given", () => {
     readStatusPage.mockReturnValue(new Promise(() => {}));
     render(<Harness error="Tick at least one part, or choose Whole service." />);
-    expect(screen.getByText("Tick at least one part, or choose Whole service.")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Tick at least one part, or choose Whole service.");
   });
 
   it("says when the page lists no parts, and falls back to the whole service when nothing is ticked", async () => {

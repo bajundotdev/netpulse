@@ -48,6 +48,8 @@ const DEFAULTS: FormValues = {
 
 const KINDS = Object.keys(KIND_LABELS) as DeviceKind[];
 const OTHER_SERVICE = "other";
+// Fields the server may name that the third-party form does not show.
+const HIDDEN_FOR_VENDOR: FieldKey[] = ["host", "liveness", "liveness_port"];
 const NO_PARTS_PICKED = "Tick at least one part, or choose Whole service.";
 const LIVENESS: readonly Liveness[] = ["ping", "tcp"];
 // A website's interval and timeout may stay empty: the server then applies 30 s / 10000 ms.
@@ -131,8 +133,11 @@ function changeKind(f: FormValues, kind: DeviceKind): FormValues {
   const from = defaultsOf(f.kind);
   const to = defaultsOf(kind);
   const move = (key: keyof Numbers) => (f[key] === from[key] ? to[key] : f[key]);
+  // A status page address and a website's URL are not interchangeable, and a preset's name goes with it.
+  const dropAddress = kind === "thirdparty" || f.kind === "thirdparty";
+  const name = dropAddress && f.name === presetFor(f.url)?.name ? "" : f.name;
   const liveness: Liveness = kind === "web" ? "http" : kind === "thirdparty" ? "status_page" : f.liveness === "http" || f.liveness === "status_page" ? "ping" : f.liveness;
-  return { ...f, kind, liveness, interval_s: move("interval_s"), fail_threshold: move("fail_threshold"), timeout_ms: move("timeout_ms") };
+  return { ...f, kind, liveness, name, url: dropAddress ? "" : f.url, interval_s: move("interval_s"), fail_threshold: move("fail_threshold"), timeout_ms: move("timeout_ms") };
 }
 
 interface FormErrors {
@@ -232,9 +237,12 @@ export default function DeviceForm({ device, onSaved, onClose }: Props) {
       await onSaved(device ? await updateDevice(device.id, body) : await createDevice(body));
     } catch (caught) {
       const parsed = parseError(caught);
-      setErrors(parsed);
-      // The address error sits on the General tab.
-      if (parsed.fields.url) setTab("general");
+      // Fields this kind does not show join the general message; the shown ones are on General.
+      const hidden = HIDDEN_FOR_VENDOR.flatMap((key) => parsed.fields[key] ?? []);
+      const fields = { ...parsed.fields };
+      for (const key of HIDDEN_FOR_VENDOR) delete fields[key];
+      setErrors({ fields, general: [parsed.general, ...hidden].filter(Boolean).join("; ") || null });
+      if (Object.keys(fields).length > 0) setTab("general");
     } finally {
       setSaving(false);
     }
@@ -411,7 +419,11 @@ export default function DeviceForm({ device, onSaved, onClose }: Props) {
                 label="Kind"
                 value={form.kind}
                 disabled={device?.kind === "thirdparty"}
-                onChange={(e) => setForm((f) => changeKind(f, pick(KINDS, e.target.value, "other")))}
+                onChange={(e) => {
+                  const next = pick(KINDS, e.target.value, "other");
+                  setForm((f) => changeKind(f, next));
+                  if (next !== form.kind && (next === "thirdparty" || vendor)) setParts({ mode: parts.mode, picked: [] });
+                }}
                 error={err("kind")}
               >
                 {kinds.map((value) => (

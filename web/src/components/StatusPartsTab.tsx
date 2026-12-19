@@ -119,7 +119,7 @@ export default function StatusPartsTab({ url, value, onChange, error }: Props) {
           </label>
         ))}
       </fieldset>
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {!parts && (
         <p className="text-sm text-muted-foreground">
           Large vendors often have a small part degraded. Choose parts to be told only about what you use.
@@ -135,10 +135,16 @@ export default function StatusPartsTab({ url, value, onChange, error }: Props) {
         <Alert variant="destructive">
           <AlertDescription className="grid gap-2">
             <span>{load.message}</span>
-            <Button type="button" size="sm" variant="outline" className="w-fit" onClick={() => {
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="w-fit"
+              onClick={() => {
                 setAnswer(null);
                 setAttempt((n) => n + 1);
-              }}>
+              }}
+            >
               Try again
             </Button>
           </AlertDescription>

@@ -433,4 +433,65 @@ describe("DeviceForm third-party kind", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(updateDevice).toHaveBeenCalled());
   });
+
+  async function saveFromPartsTab(rejection: ApiError) {
+    createDevice.mockRejectedValue(rejection);
+    render(<Harness />);
+    const dialog = await openForm();
+    await userEvent.type(within(dialog).getByLabelText("Name"), "X");
+    await chooseVendor(dialog);
+    await userEvent.type(within(dialog).getByLabelText("Status page address"), "x");
+    await userEvent.click(within(dialog).getByRole("tab", { name: "Parts" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    return dialog;
+  }
+
+  it("a field error shown on General is reached from the Parts tab", async () => {
+    const dialog = await saveFromPartsTab(new ApiError(422, [{ loc: ["body", "interval_s"], msg: "Value error, at least 30" }]));
+    await waitFor(() => expect(within(dialog).getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true"));
+    expect(within(dialog).getByLabelText("Interval (s)")).toHaveAccessibleDescription("at least 30");
+  });
+
+  it("an error for a field this kind does not show goes to the general alert", async () => {
+    const dialog = await saveFromPartsTab(new ApiError(422, [{ loc: ["body", "host"], msg: "Value error, bad host" }]));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("bad host");
+  });
+
+  it("clears the address and ticks when the kind moves between website, third-party and others", async () => {
+    render(<Harness />);
+    const dialog = await openForm();
+    const kind = () => within(dialog).getByLabelText("Kind");
+    await chooseVendor(dialog);
+    await userEvent.selectOptions(within(dialog).getByLabelText("Service"), "GitHub");
+    expect(within(dialog).getByLabelText("Name")).toHaveValue("GitHub");
+    await userEvent.selectOptions(kind(), "web");
+    expect(within(dialog).getByLabelText("URL")).toHaveValue("");
+    expect(within(dialog).getByLabelText("Name")).toHaveValue("");
+    await userEvent.type(within(dialog).getByLabelText("Name"), "My site");
+    await userEvent.type(within(dialog).getByLabelText("URL"), "https://site.example");
+    await userEvent.selectOptions(kind(), "server");
+    await userEvent.selectOptions(kind(), "web");
+    expect(within(dialog).getByLabelText("URL")).toHaveValue("https://site.example");
+    await userEvent.selectOptions(kind(), "thirdparty");
+    expect(within(dialog).getByLabelText("Status page address")).toHaveValue("");
+    expect(within(dialog).getByLabelText("Name")).toHaveValue("My site");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Service"), "Zoom");
+    await userEvent.selectOptions(kind(), "server");
+    await userEvent.selectOptions(kind(), "thirdparty");
+    expect(within(dialog).getByLabelText("Status page address")).toHaveValue("");
+  });
+
+  it("clears the ticks with the address when the kind changes", async () => {
+    render(<Harness />);
+    const dialog = await openForm();
+    await chooseVendor(dialog);
+    await userEvent.selectOptions(within(dialog).getByLabelText("Service"), "GitHub");
+    await userEvent.click(within(dialog).getByRole("tab", { name: "Parts" }));
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Only these parts" }));
+    await userEvent.click(await within(dialog).findByRole("checkbox", { name: "Actions" }));
+    await userEvent.click(within(dialog).getByRole("tab", { name: "General" }));
+    await userEvent.selectOptions(within(dialog).getByLabelText("Kind"), "web");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Kind"), "thirdparty");
+    expect(within(dialog).getByRole("tab", { name: "Parts" })).toBeInTheDocument();
+  });
 });
