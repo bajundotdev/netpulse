@@ -32,6 +32,7 @@ const device: LiveDevice = {
   url: null,
   snmp: null,
   notes: "rack 4",
+  status_parts: null,
   checks: [],
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",

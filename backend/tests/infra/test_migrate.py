@@ -45,12 +45,14 @@ def test_migrates_old_schema_keeping_rows(tmp_path):
     assert applied == [
         "ALTER TABLE devices ADD COLUMN url VARCHAR",
         "ALTER TABLE checks ADD COLUMN secret_enc VARCHAR",
+        "ALTER TABLE devices ADD COLUMN status_parts JSON",
     ]
     with engine.connect() as conn:
         assert "url" in _columns(conn, "devices")
         assert "secret_enc" in _columns(conn, "checks")
-        assert conn.execute(text("SELECT name, host, url FROM devices")).one() == (
-            "DC01", "10.0.0.1", None,
+        assert "status_parts" in _columns(conn, "devices")
+        assert conn.execute(text("SELECT name, host, url, status_parts FROM devices")).one() == (
+            "DC01", "10.0.0.1", None, None,
         )
         assert conn.execute(text("SELECT type, secret_enc FROM checks")).one() == ("tcp", None)
         assert conn.execute(text("SELECT count(*) FROM events")).scalar() == 1

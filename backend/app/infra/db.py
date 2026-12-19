@@ -50,6 +50,7 @@ class DeviceRow(Base):
     snmp_priv_proto: Mapped[str] = mapped_column(String, default="none")
     snmp_priv_key_enc: Mapped[str | None] = mapped_column(String, nullable=True)
     url: Mapped[str | None] = mapped_column(String, nullable=True)
+    status_parts: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     notes: Mapped[str | None] = mapped_column(String, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)

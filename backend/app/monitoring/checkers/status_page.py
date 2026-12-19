@@ -5,7 +5,6 @@ from collections.abc import Callable, Mapping, Sequence
 
 from app.domain.models import CheckResult, CheckType
 from app.domain.status_page import (
-    NotAStatusPage,
     StatusPage,
     decide,
     page_base,
@@ -61,7 +60,7 @@ async def fetch_status_page(pool: HttpClientPool, url: str, timeout_ms: int) -> 
         raise StatusPageError(f"status {status}", reached=False)
     try:
         return parse_summary(json.loads(data))
-    except (ValueError, NotAStatusPage):
+    except Exception:  # ValueError, NotAStatusPage, or RecursionError for hostile nesting
         raise StatusPageError("not a supported format", reached=True) from None
 
 

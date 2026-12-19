@@ -22,6 +22,7 @@ const device: LiveDevice = {
   url: null,
   snmp: null,
   notes: null,
+  status_parts: null,
   checks: [
     { id: 1, device_id: 7, type: "tcp", params: { port: 389 }, enabled: true, created_at: "2026-01-01T00:00:00Z" },
     { id: 2, device_id: 7, type: "tcp", params: { port: 88 }, enabled: true, created_at: "2026-01-01T00:00:00Z" },

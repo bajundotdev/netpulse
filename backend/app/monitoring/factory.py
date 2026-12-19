@@ -4,8 +4,8 @@ from app.domain.models import CheckConfig, CheckType, DeviceConfig
 from app.monitoring.checkers.base import Checker
 from app.monitoring.checkers.http import CertReader, HttpChecker, HttpClientPool
 from app.monitoring.checkers.ping import PingChecker
-from app.monitoring.checkers.status_page import StatusPageChecker
 from app.monitoring.checkers.snmp import SnmpIfChecker, SnmpOidChecker, SnmpUptimeChecker
+from app.monitoring.checkers.status_page import StatusPageChecker
 from app.monitoring.checkers.tcp import TcpChecker
 from app.monitoring.snmp_client import PysnmpClient, SnmpClient
 

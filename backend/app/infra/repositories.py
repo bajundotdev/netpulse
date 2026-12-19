@@ -116,6 +116,7 @@ class DeviceRepository:
             url=row.url,
             snmp=snmp,
             checks=checks,
+            status_parts=tuple(dict(p) for p in row.status_parts or ()),
         )
 
     def _apply(self, row: DeviceRow, data: dict) -> None:

@@ -16,6 +16,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.domain.status_page import page_base
 from app.monitoring.checkers.http import header_safe, parse_expect_status
 
 _HOSTNAME_RE = re.compile(
@@ -23,8 +24,8 @@ _HOSTNAME_RE = re.compile(
 )
 _OID_RE = re.compile(r"^\.?\d+(\.\d+)+$")
 
-DeviceKind = Literal["dc", "server", "switch", "printer", "other", "web"]
-Liveness = Literal["ping", "tcp", "http"]
+DeviceKind = Literal["dc", "server", "switch", "printer", "other", "web", "thirdparty"]
+Liveness = Literal["ping", "tcp", "http", "status_page"]
 SnmpVersion = Literal["v2c", "v3"]
 AuthProto = Literal["none", "MD5", "SHA", "SHA256"]
 PrivProto = Literal["none", "DES", "AES128", "AES256"]
@@ -323,9 +324,53 @@ def validate_web(kind: str, liveness: str, url: str | None) -> None:
             raise ValueError("a website / API device requires liveness 'http'")
 
 
+def validate_thirdparty(kind: str, liveness: str, url: str | None) -> None:
+    """A third-party service is read from its status page, and nothing else is."""
+    if kind == "thirdparty":
+        if not url:
+            raise ValueError("a third-party service requires a url")
+        if liveness != "status_page":
+            raise ValueError("a third-party service requires liveness 'status_page'")
+    elif liveness == "status_page":
+        raise ValueError("liveness 'status_page' is only for a third-party service")
+
+
+def validate_interval_floor(kind: str, interval_s: int) -> None:
+    if kind == "thirdparty" and interval_s < THIRDPARTY_MIN_INTERVAL_S:
+        raise ValueError(
+            f"interval_s must be at least {THIRDPARTY_MIN_INTERVAL_S} for a third-party service"
+        )
+
+
+def thirdparty_address(url: str) -> tuple[str, str]:
+    """The site a status page lives on, and its host name: (base url, host)."""
+    base = page_base(url)
+    host = url_host(base)
+    if host is None:
+        raise ValueError("url is not valid")
+    return base, _check_host(host)
+
+
 # Defaults by device kind: (interval_s, timeout_ms)
-KIND_TIMING = {"web": (30, 10000)}
+KIND_TIMING = {"web": (30, 10000), "thirdparty": (120, 10000)}
 DEFAULT_TIMING = (5, 1000)
+THIRDPARTY_MIN_INTERVAL_S = 30
+THIRDPARTY_CHECKS_MESSAGE = "A third-party service has no ports, HTTP or SNMP checks"
+
+
+class StatusPartIn(BaseModel):
+    """One part of a vendor's status page that a device watches."""
+
+    id: Annotated[str, StringConstraints(min_length=1, max_length=100)]
+    name: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+
+
+StatusParts = Annotated[list[StatusPartIn], Field(min_length=1, max_length=100)]
+
+
+def _unique_parts(parts: list[StatusPartIn] | None) -> None:
+    if parts is not None and len({p.id for p in parts}) != len(parts):
+        raise ValueError("status_parts must not repeat a part id")
 
 
 class DeviceIn(BaseModel):
@@ -335,13 +380,14 @@ class DeviceIn(BaseModel):
     url: Url | None = None
     enabled: bool = True
     interval_s: Interval | None = None  # 5 (web: 30)
-    fail_threshold: Threshold = 2
+    fail_threshold: Threshold | None = None  # 2 (third-party service: 1)
     timeout_ms: TimeoutMs | None = None  # 1000 (web: 10000)
-    liveness: Liveness = "ping"  # web: "http"
+    liveness: Liveness = "ping"  # web: "http", third-party service: "status_page"
     liveness_port: Port | None = None
     snmp: SnmpIn | None = None
     notes: str | None = None
     checks: list[CheckIn] = Field(default_factory=list)
+    status_parts: StatusParts | None = None  # third-party service; None = the whole service
 
     @model_validator(mode="after")
     def _cross_check(self) -> "DeviceIn":
@@ -350,9 +396,23 @@ class DeviceIn(BaseModel):
             self.interval_s = default_interval
         if self.timeout_ms is None:
             self.timeout_ms = default_timeout
+        if self.fail_threshold is None:
+            self.fail_threshold = 1 if self.kind == "thirdparty" else 2
         if self.kind == "web" and "liveness" not in self.model_fields_set:
             self.liveness = "http"
+        if self.kind == "thirdparty" and "liveness" not in self.model_fields_set:
+            self.liveness = "status_page"
         validate_web(self.kind, self.liveness, self.url)
+        validate_thirdparty(self.kind, self.liveness, self.url)
+        _unique_parts(self.status_parts)
+        if self.kind == "thirdparty":
+            if self.checks or self.snmp is not None:
+                raise ValueError(THIRDPARTY_CHECKS_MESSAGE)
+            validate_interval_floor(self.kind, self.interval_s)
+            assert self.url is not None  # validate_thirdparty
+            self.url, self.host = thirdparty_address(self.url)
+        elif self.status_parts is not None:
+            raise ValueError("status_parts is only for a third-party service")
         if not self.host:
             host = url_host(self.url) if self.kind == "web" and self.url else None
             if host is None:
@@ -390,6 +450,13 @@ class DeviceUpdate(BaseModel):
     liveness_port: Port | None = None
     snmp: SnmpIn | None = None
     notes: str | None = None
+    status_parts: StatusParts | None = None
+
+    @field_validator("status_parts")
+    @classmethod
+    def _unique(cls, v: list[StatusPartIn] | None) -> list[StatusPartIn] | None:
+        _unique_parts(v)
+        return v
 
 
 class DeviceOut(BaseModel):
@@ -409,8 +476,26 @@ class DeviceOut(BaseModel):
     snmp: SnmpOut | None
     notes: str | None
     checks: list[CheckOut]
+    status_parts: list[StatusPartIn] | None
     created_at: datetime
     updated_at: datetime
+
+
+class StatusPageIn(BaseModel):
+    url: Url
+
+
+class StatusPagePartOut(BaseModel):
+    id: str
+    name: str
+    group: str | None
+
+
+class StatusPageOut(BaseModel):
+    url: str
+    name: str
+    description: str
+    parts: list[StatusPagePartOut]
 
 
 class ResultOut(BaseModel):

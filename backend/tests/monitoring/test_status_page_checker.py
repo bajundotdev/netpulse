@@ -152,3 +152,17 @@ def test_unknown_result_shape():
     assert (r.ok, r.degraded, r.latency_ms) == (True, True, None)
     assert r.type is CheckType.STATUS_PAGE and r.label == STATUS_LABEL
     assert json.dumps(r.value) == '{"reachable": false}'
+
+
+@pytest.mark.parametrize("nesting", [100_000, 400_000])
+async def test_deeply_nested_json_is_not_a_supported_format(nesting):
+    hostile = "[" * nesting + "]" * nesting
+    pool = HttpClientPool(
+        transport=httpx2.MockTransport(lambda r: httpx2.Response(200, content=hostile))
+    )
+    try:
+        with pytest.raises(StatusPageError) as caught:
+            await fetch_status_page(pool, "https://www.githubstatus.com", 5000)
+    finally:
+        await pool.aclose()
+    assert caught.value.reason == "not a supported format" and caught.value.reached
