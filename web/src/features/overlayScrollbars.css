@@ -27,3 +27,23 @@
 [data-overlayscrollbars].fixed {
   position: fixed;
 }
+
+/* A window locks the page; its bar must not stay draggable above the window. The extra
+   attribute makes this win over the library's body > .os-scrollbar rules. */
+body[data-scroll-locked] > .os-scrollbar {
+  display: none;
+}
+
+/* Windows contrast themes force colours, so the handle needs system colours and must opt out
+   of the forcing to keep a visible background. */
+@media (forced-colors: active) {
+  .os-theme-netpulse {
+    --os-handle-bg: CanvasText;
+    --os-handle-bg-hover: Highlight;
+    --os-handle-bg-active: Highlight;
+  }
+
+  .os-theme-netpulse .os-scrollbar-handle {
+    forced-color-adjust: none;
+  }
+}

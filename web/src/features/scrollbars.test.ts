@@ -129,8 +129,17 @@ describe("attachScrollbars", () => {
 });
 
 describe("overlayScrollbars.css", () => {
+  const css = readFileSync(new URL("./overlayScrollbars.css", import.meta.url), "utf8");
+
   it("keeps fixed windows fixed against the library's position: relative", () => {
-    const css = readFileSync(new URL("./overlayScrollbars.css", import.meta.url), "utf8");
     expect(css).toMatch(/\[data-overlayscrollbars\]\.fixed\s*\{\s*position:\s*fixed;/);
+  });
+
+  it("hides the page bar while a window locks the page", () => {
+    expect(css).toMatch(/body\[data-scroll-locked\] > \.os-scrollbar\s*\{\s*display:\s*none;/);
+  });
+
+  it("keeps the handle visible in Windows contrast themes", () => {
+    expect(css).toMatch(/@media \(forced-colors: active\)[\s\S]*--os-handle-bg:\s*CanvasText[\s\S]*forced-color-adjust:\s*none/);
   });
 });
