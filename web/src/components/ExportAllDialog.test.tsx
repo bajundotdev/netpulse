@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { exportAllUrl } from "@/features/exportAll";
@@ -110,5 +111,45 @@ describe("ExportAllDialog", () => {
       ]),
     );
     expect(screen.queryByText("From must be before To")).toBeNull();
+  });
+
+  it("disables the link outside 1970 to 2100 and says so", async () => {
+    const user = userEvent.setup();
+    render(<ExportAllDialog open onOpenChange={() => {}} />);
+    await user.click(screen.getByRole("radio", { name: "Custom" }));
+    const [from, to] = Array.from(document.querySelectorAll<HTMLInputElement>('input[type="datetime-local"]'));
+    fireEvent.change(to!, { target: { value: "2026-12-10T11:00" } });
+    fireEvent.change(from!, { target: { value: "0026-12-10T10:00" } }); // a typed year 26
+    expect(link()).toHaveAttribute("aria-disabled", "true");
+    expect(link()).not.toHaveAttribute("href");
+    expect(screen.getByText("Use dates between 1970 and 2100")).toBeInTheDocument();
+    fireEvent.change(from!, { target: { value: "2026-12-10T10:00" } });
+    fireEvent.change(to!, { target: { value: "2101-01-01T00:00" } });
+    expect(link()).not.toHaveAttribute("href");
+    expect(screen.getByText("Use dates between 1970 and 2100")).toBeInTheDocument();
+    fireEvent.change(to!, { target: { value: "2026-12-10T11:00" } });
+    expect(link()).toHaveAttribute("href");
+    expect(screen.queryByText("Use dates between 1970 and 2100")).toBeNull();
+  });
+
+  it("says the download starts when the file is ready", () => {
+    render(<ExportAllDialog open onOpenChange={() => {}} />);
+    expect(
+      screen.getByText("The download starts when the file is ready. Traffic can take a few minutes."),
+    ).toBeInTheDocument();
+  });
+
+  it("gives focus to the element it is told to when it closes", async () => {
+    const user = userEvent.setup();
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    function Host() {
+      const [open, setOpen] = useState(true);
+      return <ExportAllDialog open={open} onOpenChange={setOpen} returnFocusRef={{ current: opener }} />;
+    }
+    render(<Host />);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(opener).toHaveFocus());
+    opener.remove();
   });
 });

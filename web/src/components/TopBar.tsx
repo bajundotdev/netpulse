@@ -1,5 +1,5 @@
 import { Download } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { DialogBoundary, ExportAllDialog } from "@/components/LazyDialogs";
 import ThemeToggle from "@/components/ThemeToggle";
 import { Badge } from "@/components/ui/badge";
@@ -19,6 +19,7 @@ interface TopBarProps {
 export default function TopBar({ connected, onAdd }: TopBarProps) {
   const [soundOn, setSoundOn] = useState(readSoundSetting);
   const [exportOpen, setExportOpen] = useState(false);
+  const exportButton = useRef<HTMLButtonElement>(null);
   const [permission, setPermission] = useState<Permission>(notificationPermission);
 
   const toggleSound = () => {
@@ -63,7 +64,13 @@ export default function TopBar({ connected, onAdd }: TopBarProps) {
           >
             Sound {soundOn ? "on" : "off"}
           </Button>
-          <Button size="sm" variant="outline" className="text-nowrap" onClick={() => setExportOpen(true)}>
+          <Button
+            ref={exportButton}
+            size="sm"
+            variant="outline"
+            className="text-nowrap"
+            onClick={() => setExportOpen(true)}
+          >
             <Download aria-hidden="true" />
             Export all
           </Button>
@@ -74,7 +81,7 @@ export default function TopBar({ connected, onAdd }: TopBarProps) {
       </div>
       {exportOpen && (
         <DialogBoundary onClose={() => setExportOpen(false)}>
-          <ExportAllDialog open onOpenChange={setExportOpen} />
+          <ExportAllDialog open onOpenChange={setExportOpen} returnFocusRef={exportButton} />
         </DialogBoundary>
       )}
     </header>

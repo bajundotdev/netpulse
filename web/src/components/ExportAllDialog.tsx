@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type RefObject, useState } from "react";
 import Radio from "@/components/Radio";
 import { buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -9,6 +9,13 @@ import { cn } from "cn";
 type Span = "24h" | "7d" | "30d" | "90d" | "custom";
 
 const HOUR = 3_600_000;
+// The server accepts dates from 1970-01-02 to 2100-01-01 (UTC).
+const MIN_MS = Date.UTC(1970, 0, 2);
+const MAX_MS = Date.UTC(2100, 0, 1);
+const outOfLimits = (value: string) => {
+  const t = new Date(value).getTime();
+  return !!value && (t < MIN_MS || t > MAX_MS);
+};
 const SPAN_HOURS: Record<Exclude<Span, "custom">, number> = { "24h": 24, "7d": 168, "30d": 720, "90d": 2160 };
 const SPANS: [Span, string][] = [
   ["24h", "Last 24 hours"],
@@ -29,9 +36,12 @@ const PARTS: [Part, string][] = [
 export default function ExportAllDialog({
   open,
   onOpenChange,
+  returnFocusRef,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
+  /** Where keyboard focus goes when the dialog closes; omit to keep the default. */
+  returnFocusRef?: RefObject<HTMLElement | null>;
 }) {
   const [span, setSpan] = useState<Span>("24h");
   const [parts, setParts] = useState<Set<Part>>(() => new Set(["events", "status", "changes", "devices"]));
@@ -46,11 +56,14 @@ export default function ExportAllDialog({
   };
 
   const chosen = PARTS.map(([p]) => p).filter((p) => parts.has(p));
-  const badRange = span === "custom" && !!from && !!to && new Date(from).getTime() >= new Date(to).getTime();
+  const badLimits = span === "custom" && (outOfLimits(from) || outOfLimits(to));
+  const badRange =
+    span === "custom" && !badLimits && !!from && !!to && new Date(from).getTime() >= new Date(to).getTime();
   const build = (at: number): string | undefined => {
     if (chosen.length === 0) return undefined;
     let range: [Date, Date] | null = null;
     if (span === "custom") {
+      if (badLimits) return undefined;
       const a = new Date(from);
       const b = new Date(to);
       if (from && to && a.getTime() < b.getTime()) range = [a, b];
@@ -72,7 +85,18 @@ export default function ExportAllDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent aria-describedby={undefined} className="sm:max-w-lg">
+      <DialogContent
+        aria-describedby={undefined}
+        className="sm:max-w-lg"
+        onCloseAutoFocus={
+          returnFocusRef
+            ? (e) => {
+                e.preventDefault();
+                returnFocusRef.current?.focus();
+              }
+            : undefined
+        }
+      >
         <DialogHeader>
           <DialogTitle className="text-lg">Export all</DialogTitle>
         </DialogHeader>
@@ -142,12 +166,20 @@ export default function ExportAllDialog({
                 Tick at least one log to export
               </span>
             )}
+            {badLimits && (
+              <span role="status" className="text-xs text-amber-600 dark:text-amber-400">
+                Use dates between 1970 and 2100
+              </span>
+            )}
             {badRange && (
               <span role="status" className="text-xs text-amber-600 dark:text-amber-400">
                 From must be before To
               </span>
             )}
           </div>
+          <p className="text-xs text-muted-foreground">
+            The download starts when the file is ready. Traffic can take a few minutes.
+          </p>
         </form>
       </DialogContent>
     </Dialog>
