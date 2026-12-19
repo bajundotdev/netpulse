@@ -8,6 +8,8 @@ services:
     container_name: netpulse
     environment:
       NETPULSE_PORT: ${NETPULSE_PORT:-8770}
+      # Local times in the CSV exports; without it the container runs on UTC.
+      TZ: ${NETPULSE_TZ:-Asia/Manila}
     ports:
       - "127.0.0.1:${NETPULSE_PORT:-8770}:${NETPULSE_PORT:-8770}"
     volumes:

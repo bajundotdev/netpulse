@@ -153,6 +153,8 @@ Open http://localhost:8770. The port is published on `127.0.0.1` only. Data live
 
 - Another port: `NETPULSE_PORT=8771 docker compose up -d`. The same number is used inside the
   container, because write requests must come from NetPulse's own address and port.
+- Time zone: local times in the CSV exports use `Asia/Manila`. For another zone:
+  `NETPULSE_TZ=Australia/Brisbane docker compose up -d`.
 - Stop: `docker compose down`. Your data stays. `docker compose down -v` also deletes it.
 - Ping and SNMP leave through Docker's network. On Docker Desktop that works for the
   internet and the LAN, but a device that only accepts the host's own IP will see the
