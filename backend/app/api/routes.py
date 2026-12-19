@@ -1,8 +1,11 @@
+import contextlib
+import os
+import tempfile
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
 from app.schemas import (
     CheckIn,
@@ -21,6 +24,7 @@ from app.schemas import (
 )
 from app.services.devices import DeviceService
 from app.services.events import EventService
+from app.services.export import ExportService, Part
 from app.services.history import HistoryService
 from app.services.interfaces import ExportKind, InterfaceService
 
@@ -43,6 +47,10 @@ def _interfaces(request: Request) -> InterfaceService:
     return request.app.state.container.interface_service
 
 
+def _export(request: Request) -> ExportService:
+    return request.app.state.container.export_service
+
+
 _CHANGE_RANGES = {
     "1h": timedelta(hours=1),
     "24h": timedelta(hours=24),
@@ -55,6 +63,18 @@ _SAMPLE_RANGES = {k: _CHANGE_RANGES[k] for k in ("1h", "24h", "7d")}
 
 def _utc(ts: datetime) -> datetime:
     return ts.replace(tzinfo=UTC) if ts.tzinfo is None else ts
+
+
+class _TempFileResponse(FileResponse):
+    """Deletes its file once the response is done. Unlike `background`, this also runs when
+    FileResponse returns early (bad Range header) or the request is cancelled."""
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(self.path)
 
 
 @router.get("/health")
@@ -194,3 +214,32 @@ async def interface_samples(
 ) -> list[InterfaceSampleOut]:
     rows = await _interfaces(request).samples(device_id, if_index, _SAMPLE_RANGES[range])
     return [InterfaceSampleOut(**r) for r in rows]
+
+
+@router.get("/export.zip")
+async def export_zip(
+    request: Request,
+    start: datetime,
+    end: datetime,
+    include: Annotated[list[Part] | None, Query()] = None,
+) -> FileResponse:
+    start, end = _utc(start), _utc(end)
+    if start >= end:
+        raise HTTPException(status_code=422, detail="start must be before end")
+    if not include:
+        raise HTTPException(status_code=422, detail="choose at least one file to export")
+    service = _export(request)
+    # Built on disk, not in memory. Closed before it is sent or removed: Windows cannot
+    # delete an open file.
+    tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
+    path = tmp.name
+    try:
+        try:
+            await service.write_zip(tmp, start, end, set(include))
+        finally:
+            tmp.close()
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(path)
+        raise
+    return _TempFileResponse(path, media_type="application/zip", filename=service.filename(start, end))
