@@ -309,9 +309,10 @@ period (last 24 hours, 7, 30 or 90 days, or a custom range) and tick what to inc
 - `README.txt`: always included. It lists what each file holds and how long each log is kept.
 
 Each log only holds what NetPulse still keeps, so a period older than that gives fewer rows.
-The files use the same format as the interface export. Secrets are never included: the
-SNMP columns only say whether they are `set` or `not set`, and there are no HTTP auth
-secrets or header values.
+The files use the same format as the interface export. Secrets are never included. In
+`devices.csv`, only the `snmp_secrets` column is `set` or `not set`. The SNMP user name and
+protocols, the device addresses and the notes are included. There are no HTTP auth secrets
+or header values, and no passwords in URLs.
 
 ## Dashboard
 
