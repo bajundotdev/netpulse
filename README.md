@@ -459,6 +459,10 @@ about 100 bytes each. Deleting a device deletes its interface rows.
 On start, NetPulse adds any new columns to an older `netpulse.db` automatically and keeps
 your devices, checks, events and history. Back up `data/` before upgrading.
 
+If you go back to a version without third-party services, NetPulse would ping those
+vendors' status pages as ordinary hosts and could show a false `DOWN`. Pause or delete
+the third-party services first.
+
 To keep a readable copy of the logs, use **Export all** (see above). It is not a backup:
 it leaves out secrets and cannot be restored.
 

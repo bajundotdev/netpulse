@@ -30,6 +30,8 @@ const dev = (value: unknown, o: Partial<LiveDevice> = {}): LiveDevice => ({
 
 const page = (o: Record<string, unknown> = {}) => ({
   reachable: true, page_name: "GitHub", description: "All good", parts: [], more_parts: 0, incidents: [], maintenances: [], ...o,
+  // The server's flag: on whenever a maintenance notice is shown, unless the test says otherwise.
+  maintenance: ((o.maintenances as unknown[] | undefined)?.length ?? 0) > 0, ...o,
 });
 
 describe("statusPageValue", () => {
@@ -94,6 +96,27 @@ describe("statusChips", () => {
     expect(chips).toEqual([{ text: "Maintenance", tone: "neutral", title: "DB upgrade: We are looking" }]);
   });
 
+  test("a maintenance without notices shows from the flag, titled with the parts then the description", () => {
+    const parts = [
+      { id: "a", name: "Actions", status: "under_maintenance" },
+      { id: "b", name: "Pages", status: "partial_outage" },
+      { id: "c", name: "Git", status: "under_maintenance" },
+    ];
+    expect(statusChips(dev(page({ maintenance: true, parts })))).toEqual([{ text: "Maintenance", tone: "neutral", title: "Actions; Git" }]);
+    expect(statusChips(dev(page({ maintenance: true, description: "Under Maintenance" })))).toEqual([
+      { text: "Maintenance", tone: "neutral", title: "Under Maintenance" },
+    ]);
+    expect(statusChips(dev(page({ maintenance: false, parts })))).toEqual([]);
+  });
+
+  test("a result stored before the flag existed falls back to the notices", () => {
+    const { maintenance: _drop, ...old } = page({ maintenances: [notice({ name: "Old" })] });
+    expect(statusChips(dev(old))[0]).toMatchObject({ text: "Maintenance" });
+    expect(statusChips(dev({ ...old, maintenance: "yes" }))[0]).toMatchObject({ text: "Maintenance" });
+    expect(statusChips(dev(old, {}))).toHaveLength(1);
+    expect(statusChips(dev({ ...old, maintenances: [] }))).toEqual([]);
+  });
+
   test("several maintenances stay one chip with all names", () => {
     const chips = statusChips(dev(page({ maintenances: [notice({ name: "A", update: null }), notice({ name: "B", update: null })] })));
     expect(chips).toEqual([{ text: "Maintenance", tone: "neutral", title: "A; B" }]);
@@ -154,6 +177,18 @@ describe("sameAddress and presetFor", () => {
     expect(presetFor("https://status.openai.com/")?.name).toBe("OpenAI");
     expect(presetFor("https://nope.example")).toBeUndefined();
     expect(presetFor("")).toBeUndefined();
+  });
+
+  test("compares scheme and host[:port] only, in any case, like the server", () => {
+    expect(sameAddress("https://x.com", "https://x.com/history")).toBe(true);
+    expect(sameAddress("https://X.com/a?b=1#c", "HTTPS://x.COM")).toBe(true);
+    expect(sameAddress("x.com/history", "https://x.com")).toBe(true);
+    expect(sameAddress("https://x.com:8443/a", "https://x.com/a")).toBe(false);
+    expect(sameAddress("https://x.com", "https://www.x.com")).toBe(false);
+    expect(sameAddress("not an address", "not an address/")).toBe(true);
+    expect(sameAddress("not an address", "another one")).toBe(false);
+    expect(presetFor("https://status.openai.com/history")?.name).toBe("OpenAI");
+    expect(presetFor("STATUS.openai.com/x/y")?.name).toBe("OpenAI");
   });
 });
 

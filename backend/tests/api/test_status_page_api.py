@@ -1,3 +1,5 @@
+import json
+
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
@@ -24,6 +26,7 @@ GONE = "Couldn't read a status page at https://x.example (status 404)"
 class Upstream:
     def __init__(self) -> None:
         self.mode = "ok"
+        self.raw: str | None = None  # raw JSON text, for escapes json= cannot write
         self.seen: list[httpx2.Request] = []
 
     def handler(self, request: httpx2.Request) -> httpx2.Response:
@@ -32,6 +35,8 @@ class Upstream:
             raise httpx2.ConnectError("no route")
         if self.mode == "404" or request.url.host == "x.example":
             return httpx2.Response(404)
+        if self.raw is not None:
+            return httpx2.Response(200, content=self.raw.encode(), headers={"content-type": "application/json"})
         return httpx2.Response(200, json=PAGE)
 
 
@@ -276,3 +281,63 @@ def test_third_party_has_no_checks(client):
     assert r.status_code == 422 and r.json()["detail"] == msg
     r = client.post(f"/api/devices/{d['id']}/checks", json={"type": "snmp_uptime"})
     assert r.status_code == 422 and r.json()["detail"] == msg
+
+
+# ---- a lone surrogate in vendor text (a title cut in the middle of an emoji) ----
+
+
+def raw_page(**swap):
+    """PAGE as JSON text where each value in `swap` carries the escape \\ud83d."""
+    doc = json.loads(json.dumps(PAGE))
+    doc.update({k: v for k, v in swap.items() if k != "parts"})
+    if "parts" in swap:
+        doc["components"].append(swap["parts"])
+    return json.dumps(doc).replace("SURR", "\\ud83d")
+
+
+def test_a_cut_emoji_in_an_incident_breaks_nothing(client, up):
+    up.raw = raw_page(
+        incidents=[
+            {
+                "name": "Login broken SURR",
+                "status": "investigating",
+                "incident_updates": [{"body": "Looking SURR"}],
+                "components": [],
+            }
+        ],
+        status={"indicator": "critical", "description": "Critical SURR"},
+    )
+    assert client.post("/api/status-page", json={"url": GH}).status_code == 200
+    d = create(client)
+    assert client.get("/api/devices").status_code == 200
+
+    c = client.app.state.container
+
+    async def cycle():
+        [cfg] = await c.devices.configs()
+        return await c.monitor.run_cycle(cfg)
+
+    client.portal.call(cycle)
+    status = client.get("/api/status")
+    assert status.status_code == 200
+    row = [s for s in status.json() if s["device_id"] == d["id"]][0]
+    assert row["status"] == "DOWN"
+    events = client.get("/api/events")
+    assert events.status_code == 200 and len(events.json()) == 1
+    assert "Login broken" in events.json()[0]["message"]
+    tested = client.post(f"/api/devices/{d['id']}/test")
+    assert tested.status_code == 200, tested.text
+
+
+def test_a_cut_emoji_in_a_part_name_breaks_nothing(client, up):
+    up.raw = raw_page(
+        parts={"id": "z1", "name": "Edge SURR", "status": "operational"},
+    )
+    pre = client.post("/api/status-page", json={"url": GH})
+    assert pre.status_code == 200, pre.text
+    assert any(p["id"] == "z1" for p in pre.json()["parts"])
+    d = create(client, status_parts=[{"id": "z1", "name": "x"}])
+    assert d["status_parts"][0]["name"].startswith("Edge")
+    assert client.get("/api/devices").status_code == 200
+    assert client.get(f"/api/devices/{d['id']}").status_code == 200
+    assert client.post(f"/api/devices/{d['id']}/test").status_code == 200

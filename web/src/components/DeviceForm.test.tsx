@@ -403,6 +403,10 @@ describe("DeviceForm third-party kind", () => {
     const address = within(dialog).getByLabelText("Status page address");
     await userEvent.type(address, "/");
     expect(within(dialog).getByRole("tab", { name: "Parts (1)" })).toBeInTheDocument();
+    // a path is the same site for the server, so the ticks stay and the text stays as typed
+    await userEvent.type(address, "history");
+    expect(address).toHaveValue(`${GITHUB}/history`);
+    expect(within(dialog).getByRole("tab", { name: "Parts (1)" })).toBeInTheDocument();
     await userEvent.selectOptions(within(dialog).getByLabelText("Service"), "Zoom");
     expect(within(dialog).getByRole("tab", { name: "Parts" })).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("tab", { name: "Parts" }));

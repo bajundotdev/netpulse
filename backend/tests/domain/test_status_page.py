@@ -303,3 +303,167 @@ def test_repeated_part_names_carry_their_group_for_the_whole_service():
         "Audio (Zoom Phone)",
         "Video",
     ]
+
+
+# ---- hostile vendor text (final review fixes) ----
+
+SURR = "\ud83d"
+
+
+def encodes(text):
+    text.encode("utf-8")  # raises on a lone surrogate
+    return text
+
+
+def hostile_doc():
+    bad = f"Bad{SURR}"
+    inc = notice(bad, [bad, "a"], status=bad)
+    inc["incident_updates"] = [{"body": bad}]
+    inc["updated_at"] = bad
+    inc["shortlink"] = "https://stspg.io/" + SURR
+    maint = notice(bad, [bad], status="in_progress")
+    return summary(
+        page={"name": bad},
+        status={"indicator": "minor", "description": bad},
+        components=[
+            part(bad + "g", bad, group=True),
+            part(bad, bad, bad, group_id=bad + "g"),
+            part("a", "Actions"),
+        ],
+        incidents=[inc],
+        scheduled_maintenances=[maint],
+    )
+
+
+def test_a_lone_surrogate_never_survives_in_any_string_field():
+    page = parse_summary(hostile_doc())
+    strings = [page.name, page.indicator, page.description]
+    for p in page.parts:
+        strings += [p.id, p.name, p.status, p.group or ""]
+    for n in (*page.incidents, *page.maintenances):
+        strings += [n.name, n.status, n.update or "", n.updated_at or "", n.url or ""]
+        strings += list(n.part_ids)
+    assert len(strings) > 15
+    for s in strings:
+        encodes(s)
+    verdict = decide(page, [{"id": f"Bad{SURR}".replace(SURR, "?"), "name": "x"}])
+    import json
+
+    json.dumps(verdict.value, ensure_ascii=False).encode("utf-8")
+    encodes(verdict.reason or "")
+
+
+def test_a_surrogate_brought_back_by_an_entity_is_removed_too():
+    doc = summary(incidents=[notice("Login &#xD83D; and &#55357; broken")])
+    name = parse_summary(doc).incidents[0].name
+    encodes(name)
+    assert name.startswith("Login ") and name.endswith(" broken")
+
+
+def test_group_and_notice_ids_are_cleaned_the_same_way_as_part_ids():
+    doc = summary(
+        components=[
+            part(f"g{SURR}", "Grp", group=True),
+            part(f"p{SURR}", "Audio", group_id=f"g{SURR}"),
+        ],
+        incidents=[notice("I", [f"p{SURR}"])],
+    )
+    page = parse_summary(doc)
+    assert page.parts[0].group == "Grp"
+    assert page.incidents[0].part_ids == page.incidents[0].part_ids & {page.parts[0].id}
+    assert page.incidents[0].part_ids == {page.parts[0].id}
+
+
+@pytest.mark.parametrize(
+    ("raw", "clean"),
+    [
+        ("<p>First.</p><p>Second.</p>", "First. Second."),
+        ("latency < 5 ms for A and errors > 3%", "latency < 5 ms for A and errors > 3%"),
+        ("<b>Login</b>, API", "Login, API"),
+        ("a<br>b", "a b"),
+        ("x\x00y\x1bz\r\nw\t v", "x y z w v"),
+        ("  &lt;img&gt;  ", "<img>"),
+        ("Fix &amp; <b>deploy</b>", "Fix & deploy"),
+        ("<a href='x'>link</a> here", "link here"),
+    ],
+)
+def test_tags_and_whitespace(raw, clean):
+    assert parse_summary(summary(incidents=[notice(raw)])).incidents[0].name == clean
+
+
+def test_fields_are_capped():
+    long_n = "n" * 300
+    doc = summary(
+        status={"indicator": "i" * 80, "description": "d"},
+        components=[part("a", "Actions", "s" * 80), part("i" * 101, "Too long id"), part("", "No id")],
+        incidents=[
+            notice(
+                "I",
+                ["a"],
+                status="t" * 80,
+                updated_at="u" * 80,
+                shortlink="https://x.test/" + "l" * 500,
+            ),
+            notice("J", ["a"], shortlink="https://x.test/" + "l" * 400),
+        ],
+    )
+    page = parse_summary(doc)
+    assert len(page.indicator) == 50
+    assert [p.id for p in page.parts] == ["a"]
+    assert len(page.parts[0].status) == 50
+    first, second = page.incidents
+    assert len(first.status) == 50 and len(first.updated_at) == 50
+    assert first.url is None  # dropped, not cut
+    assert second.url == "https://x.test/" + "l" * 400
+    assert long_n
+
+
+def test_numeric_ids_keep_working():
+    doc = summary(
+        components=[part(7, "Seven", group_id=3), part(3, "Grp", group=True)],
+        incidents=[notice("I", [7])],
+    )
+    page = parse_summary(doc)
+    assert page.parts[0].id == "7" and page.parts[0].group == "Grp"
+    assert page.incidents[0].part_ids == {"7"}
+
+
+def test_resolved_and_postmortem_incidents_are_dropped():
+    doc = summary(
+        incidents=[
+            notice("A", status="resolved"),
+            notice("B", status="postmortem"),
+            notice("C", status="monitoring"),
+        ]
+    )
+    assert [n.name for n in parse_summary(doc).incidents] == ["C"]
+
+
+def test_maintenance_flag():
+    quiet = decide(parse_summary(summary())).value
+    assert quiet["maintenance"] is False
+    notice_now = summary(scheduled_maintenances=[notice("M", [], "in_progress")])
+    assert decide(parse_summary(notice_now)).value["maintenance"] is True
+    flag = summary(status={"indicator": "maintenance", "description": "Under Maintenance"})
+    assert decide(parse_summary(flag)).value["maintenance"] is True
+    parts = [part("a", "Actions", "under_maintenance"), part("b", "Pages")]
+    many = summary(components=parts)
+    # one part of many does not make the whole service "under maintenance"
+    assert decide(parse_summary(many)).value["maintenance"] is False
+    assert decide(parse_summary(many), [ACTIONS]).value["maintenance"] is True
+    assert decide(parse_summary(many), [PAGES]).value["maintenance"] is False
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["<" * 1_000_000, "<a" * 500_000, "&" * 1_000_000, " " * 1_000_000, "<a " + "x" * 1_000_000],
+)
+def test_huge_hostile_text_is_parsed_fast(body):
+    import time
+
+    doc = summary(incidents=[notice("I")], page={"name": body})
+    doc["incidents"][0]["incident_updates"] = [{"body": body}]
+    start = time.perf_counter()
+    page = parse_summary(doc)
+    assert time.perf_counter() - start < 2
+    assert len(page.incidents[0].update or "") <= 500

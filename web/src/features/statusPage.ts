@@ -18,6 +18,8 @@ export type StatusPageValue =
       more_parts: number;
       incidents: StatusNotice[];
       maintenances: StatusNotice[];
+      // Whether the vendor reports maintenance, notice or not.
+      maintenance: boolean;
     };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -53,7 +55,9 @@ export function statusPageValue(device: Pick<LiveDevice, "results">): StatusPage
   const maintenances = list(v.maintenances, notice);
   if (typeof v.page_name !== "string" || typeof v.description !== "string" || typeof v.more_parts !== "number") return null;
   if (!parts || !incidents || !maintenances) return null;
-  return { reachable: true, page_name: v.page_name, description: v.description, parts, more_parts: v.more_parts, incidents, maintenances };
+  // Results stored before the field existed fall back to the notices.
+  const maintenance = typeof v.maintenance === "boolean" ? v.maintenance : maintenances.length > 0;
+  return { reachable: true, page_name: v.page_name, description: v.description, parts, more_parts: v.more_parts, incidents, maintenances, maintenance };
 }
 
 const PART_WORDS: Record<string, string> = {
@@ -93,8 +97,10 @@ export function statusChips(device: LiveDevice): { text: string; tone: ChipTone;
   const chips: { text: string; tone: ChipTone; title?: string }[] = value.incidents
     .slice(0, MAX_INCIDENT_CHIPS)
     .map((n) => ({ text: n.name, tone, title: noticeTitle(n) }));
-  if (value.maintenances.length > 0) {
-    chips.push({ text: "Maintenance", tone: "neutral", title: value.maintenances.map(noticeTitle).join("; ") });
+  if (value.maintenance) {
+    const parts = value.parts.filter((p) => p.status === "under_maintenance").map((p) => p.name);
+    const title = value.maintenances.length > 0 ? value.maintenances.map(noticeTitle).join("; ") : parts.length > 0 ? parts.join("; ") : value.description;
+    chips.push({ text: "Maintenance", tone: "neutral", title });
   }
   return chips;
 }
@@ -121,7 +127,18 @@ export function withScheme(url: string): string {
 
 const withoutSlash = (url: string) => (url.endsWith("/") ? url.slice(0, -1) : url);
 
-export const sameAddress = (a: string, b: string): boolean => withoutSlash(withScheme(a)) === withoutSlash(withScheme(b));
+// What the server keeps of an address: scheme://host[:port], any case. Text that is no address stays as typed.
+function site(url: string): string {
+  const text = withScheme(url);
+  try {
+    const u = new URL(text);
+    return `${u.protocol}//${u.host}`;
+  } catch {
+    return withoutSlash(text);
+  }
+}
+
+export const sameAddress = (a: string, b: string): boolean => site(a) === site(b);
 
 export const presetFor = (url: string): { name: string; url: string } | undefined =>
   withScheme(url) === "" ? undefined : PRESETS.find((p) => sameAddress(p.url, url));

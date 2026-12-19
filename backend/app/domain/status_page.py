@@ -16,6 +16,9 @@ UPDATE_MAX = 500
 MAX_NOTICES = 5
 MAX_WHOLE_PARTS = 10
 MAX_REASON_PARTS = 3
+WORD_MAX = 50  # status words, indicator, updated_at
+LINK_MAX = 500
+ID_MAX = 100
 
 _INDICATOR_LEVEL = {
     "none": "up",
@@ -32,7 +35,12 @@ _PART_LEVEL = {
     "major_outage": "down",
 }
 _CURRENT_MAINTENANCE = ("in_progress", "verifying")
-_TAG = re.compile(r"<[^>]*>")
+# A tag starts with "<" and a letter and holds no "<" or ">": linear on any input.
+_TAG = re.compile(r"</?([A-Za-z][^<>]*)>")
+_NAME = re.compile(r"[A-Za-z0-9]+")
+_INLINE_TAGS = frozenset({"b", "i", "em", "strong", "a", "span", "code"})
+_BLANKS = re.compile(r"[\s\x00-\x1f\x7f]+")
+_DROPPED_INCIDENT = ("resolved", "postmortem")
 
 Level = Literal["up", "degraded", "down"]
 
@@ -85,17 +93,35 @@ def page_base(url: str) -> str:
     return f"{parts.scheme}://{parts.netloc}"
 
 
+def _tag_gap(match: re.Match[str]) -> str:
+    # <b>Login</b>, API stays "Login, API"; <p>One.</p><p>Two.</p> does not run together.
+    name = _NAME.match(match.group(1))
+    return "" if name and name.group().lower() in _INLINE_TAGS else " "
+
+
 def _clean(value: Any, limit: int) -> str:
+    """The one door for vendor text: no tags, no control characters, no lone surrogates, capped."""
     if not isinstance(value, str):
         return ""
     # Strip tags first, then unescape, so an escaped "&lt;img&gt;" ends up as plain text.
-    text = html.unescape(_TAG.sub("", value))
-    return text.strip()[:limit]
+    text = html.unescape(_TAG.sub(_tag_gap, value))
+    # After unescape: "&#xD83D;" must not bring a lone surrogate back.
+    text = text.encode("utf-8", "replace").decode("utf-8")
+    return _BLANKS.sub(" ", text).strip()[:limit]
+
+
+def _id(value: Any) -> str | None:
+    """A part, group or notice-part id as clean text; None when absent, empty or too long."""
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        return None
+    text = _clean(str(value), ID_MAX + 1)
+    return text if text and len(text) <= ID_MAX else None
 
 
 def _safe_url(value: Any) -> str | None:
-    if isinstance(value, str) and value.lower().startswith(("http://", "https://")):
-        return value
+    text = _clean(value, LINK_MAX + 1)  # a cut link is a wrong link: too long is dropped
+    if len(text) <= LINK_MAX and text.lower().startswith(("http://", "https://")):
+        return text
     return None
 
 
@@ -109,26 +135,26 @@ def _entries(doc: Mapping[str, Any], key: str) -> list[Mapping[str, Any]]:
 def _parse_parts(doc: Mapping[str, Any]) -> tuple[Part, ...]:
     entries = _entries(doc, "components")
     group_names = {
-        str(e["id"]): _clean(e.get("name"), NAME_MAX)
+        gid: _clean(e.get("name"), NAME_MAX)
         for e in entries
-        if e.get("group") is True and e.get("id") is not None
+        if e.get("group") is True and (gid := _id(e.get("id"))) is not None
     }
     parts = []
     for e in entries:
-        if e.get("group") is True or e.get("id") is None:
+        pid = _id(e.get("id"))
+        if e.get("group") is True or pid is None:
             continue
         name = _clean(e.get("name"), NAME_MAX)
         if not name:
             continue
-        group_id = e.get("group_id")
-        group = group_names.get(str(group_id)) if group_id is not None else None
-        status = e.get("status")
+        group_id = _id(e.get("group_id"))
+        group = group_names.get(group_id) if group_id is not None else None
         parts.append(
             Part(
-                id=str(e["id"]),
+                id=pid,
                 name=name,
                 group=group or None,
-                status=status if isinstance(status, str) and status else "unknown",
+                status=_clean(e.get("status"), WORD_MAX) or "unknown",
             )
         )
     return tuple(parts)
@@ -143,20 +169,20 @@ def _parse_notices(doc: Mapping[str, Any], key: str) -> tuple[Notice, ...]:
         updates = e.get("incident_updates")
         latest = updates[0] if isinstance(updates, list) and updates else None
         body = _clean(latest.get("body"), UPDATE_MAX) if isinstance(latest, Mapping) else ""
-        updated_at = e.get("updated_at")
-        status = e.get("status")
         comps = e.get("components")
         ids = (
-            frozenset(str(c["id"]) for c in comps if isinstance(c, Mapping) and "id" in c)
+            frozenset(
+                i for c in comps if isinstance(c, Mapping) and (i := _id(c.get("id"))) is not None
+            )
             if isinstance(comps, list)
             else frozenset()
         )
         notices.append(
             Notice(
                 name=name,
-                status=status if isinstance(status, str) else "",
+                status=_clean(e.get("status"), WORD_MAX),
                 update=body or None,
-                updated_at=updated_at if isinstance(updated_at, str) else None,
+                updated_at=_clean(e.get("updated_at"), WORD_MAX) or None,
                 url=_safe_url(e.get("shortlink")),
                 part_ids=ids,
             )
@@ -175,10 +201,12 @@ def parse_summary(doc: Any) -> StatusPage:
         raise NotAStatusPage("no status indicator")
     return StatusPage(
         name=_clean(page["name"], NAME_MAX),
-        indicator=status["indicator"],
+        indicator=_clean(status["indicator"], WORD_MAX),
         description=_clean(status.get("description"), NAME_MAX),
         parts=_parse_parts(doc),
-        incidents=_parse_notices(doc, "incidents"),
+        incidents=tuple(
+            n for n in _parse_notices(doc, "incidents") if n.status not in _DROPPED_INCIDENT
+        ),
         maintenances=tuple(
             n
             for n in _parse_notices(doc, "scheduled_maintenances")
@@ -225,6 +253,7 @@ def decide(page: StatusPage, picked: Sequence[Mapping[str, str]] = ()) -> Verdic
         level: Level = "up"
         shown: list[dict[str, str]] = []
         failing: list[tuple[int, int, str]] = []  # (worst first, page order, text)
+        part_maintenance = False
         order = {p.id: i for i, p in enumerate(page.parts)}
         for i, want in enumerate(picked):
             found = by_id.get(want["id"])
@@ -236,6 +265,7 @@ def decide(page: StatusPage, picked: Sequence[Mapping[str, str]] = ()) -> Verdic
             else:
                 shown.append({"id": found.id, "name": label(found), "status": found.status})
                 part_level = _part_level(found.status)
+                part_maintenance = part_maintenance or found.status == "under_maintenance"
                 if part_level != "up":
                     rank = 0 if found.status == "major_outage" else 1
                     failing.append(
@@ -253,6 +283,7 @@ def decide(page: StatusPage, picked: Sequence[Mapping[str, str]] = ()) -> Verdic
             if incidents:
                 reason += f" – {incidents[0].name}"
         more = 0
+        maintenance = part_maintenance
     else:
         level = _INDICATOR_LEVEL.get(page.indicator, "degraded")  # type: ignore[assignment]
         reason = None
@@ -265,6 +296,7 @@ def decide(page: StatusPage, picked: Sequence[Mapping[str, str]] = ()) -> Verdic
             {"id": p.id, "name": label(p), "status": p.status} for p in broken[:MAX_WHOLE_PARTS]
         ]
         more = max(0, len(broken) - MAX_WHOLE_PARTS)
+        maintenance = page.indicator == "maintenance"
 
     return Verdict(
         level=level,
@@ -277,5 +309,6 @@ def decide(page: StatusPage, picked: Sequence[Mapping[str, str]] = ()) -> Verdic
             "more_parts": more,
             "incidents": [_notice_dict(n) for n in incidents[:MAX_NOTICES]],
             "maintenances": [_notice_dict(n) for n in maintenances[:MAX_NOTICES]],
+            "maintenance": bool(maintenances) or maintenance,
         },
     )
