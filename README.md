@@ -296,6 +296,23 @@ not run it as a formula.
 
 A port that stays down and silent is not written every minute, so idle ports add no rows.
 
+### Export all
+
+**Export all** (top bar, before *Add device*) downloads one ZIP of CSV files. Pick a
+period (last 24 hours, 7, 30 or 90 days, or a custom range) and tick what to include:
+
+- `events.csv`: the event log.
+- `status-history.csv`: every status change.
+- `interface-changes.csv` and `interface-traffic.csv`: for every device. Traffic is off by
+  default because it is large: about 3 MB per busy port for 14 days.
+- `devices.csv`: all devices, whatever the period.
+- `README.txt`: always included. It lists what each file holds and how long each log is kept.
+
+Each log only holds what NetPulse still keeps, so a period older than that gives fewer rows.
+The files use the same format as the interface export. Secrets are never included: the
+SNMP columns only say whether they are `set` or `not set`, and there are no HTTP auth
+secrets or header values.
+
 ## Dashboard
 
 The top of the page is a status panel:
@@ -397,6 +414,9 @@ about 100 bytes each. Deleting a device deletes its interface rows.
 
 On start, NetPulse adds any new columns to an older `netpulse.db` automatically and keeps
 your devices, checks, events and history. Back up `data/` before upgrading.
+
+To keep a readable copy of the logs, use **Export all** (see above). It is not a backup:
+it leaves out secrets and cannot be restored.
 
 **Reset:** stop NetPulse, delete the `data/` folder, start again. This removes all
 devices, history and the key.
