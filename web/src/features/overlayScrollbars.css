@@ -1,0 +1,49 @@
+/* Thin handle that floats over the content, tinted from the theme so it follows light and dark. */
+.os-theme-netpulse {
+  --os-size: 10px;
+  --os-padding-perpendicular: 2px;
+  --os-padding-axis: 2px;
+  --os-track-border-radius: 10px;
+  --os-handle-border-radius: 10px;
+  --os-handle-interactive-area-offset: 4px;
+  --os-track-bg: transparent;
+  --os-track-bg-hover: transparent;
+  --os-track-bg-active: transparent;
+  --os-handle-bg: color-mix(in oklab, var(--foreground) 30%, transparent);
+  --os-handle-bg-hover: color-mix(in oklab, var(--foreground) 45%, transparent);
+  --os-handle-bg-active: color-mix(in oklab, var(--foreground) 60%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .os-theme-netpulse.os-scrollbar,
+  .os-theme-netpulse .os-scrollbar-track,
+  .os-theme-netpulse .os-scrollbar-handle {
+    transition: none;
+  }
+}
+
+/* The library sets position: relative on every area it draws on, in an unlayered rule that beats
+   Tailwind's layered .fixed and would push the windows off screen. */
+[data-overlayscrollbars].fixed {
+  position: fixed;
+}
+
+/* A window locks the page; its bar must not stay draggable above the window. The extra
+   attribute makes this win over the library's body > .os-scrollbar rules. */
+body[data-scroll-locked] > .os-scrollbar {
+  display: none;
+}
+
+/* Windows contrast themes force colours, so the handle needs system colours and must opt out
+   of the forcing to keep a visible background. */
+@media (forced-colors: active) {
+  .os-theme-netpulse {
+    --os-handle-bg: CanvasText;
+    --os-handle-bg-hover: Highlight;
+    --os-handle-bg-active: Highlight;
+  }
+
+  .os-theme-netpulse .os-scrollbar-handle {
+    forced-color-adjust: none;
+  }
+}

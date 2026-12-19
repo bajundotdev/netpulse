@@ -1,10 +1,11 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DeviceDetail from "./DeviceDetail";
 import type { LiveDevice } from "@/types";
 
-const { deleteDevice, testDevice, updateDevice, dispatch, reload } = vi.hoisted(() => ({
+const { deleteDevice, testDevice, updateDevice, dispatch, reload, attachScrollbars } = vi.hoisted(() => ({
+  attachScrollbars: vi.fn(),
   deleteDevice: vi.fn(),
   testDevice: vi.fn(),
   updateDevice: vi.fn(),
@@ -13,6 +14,7 @@ const { deleteDevice, testDevice, updateDevice, dispatch, reload } = vi.hoisted(
 }));
 
 vi.mock("@/api/client", () => ({ deleteDevice, testDevice, updateDevice, listInterfaces: vi.fn().mockResolvedValue([]) }));
+vi.mock("@/features/scrollbars", () => ({ attachScrollbars }));
 vi.mock("@/state/MuteContext", async () => await import("@/test/mockMutes"));
 vi.mock("@/state/MonitorContext", () => ({ useMonitor: () => ({ state: {}, dispatch, reload }) }));
 
@@ -48,11 +50,21 @@ function setup(props: Partial<React.ComponentProps<typeof DeviceDetail>> = {}) {
 }
 
 beforeEach(() => {
+  attachScrollbars.mockReset().mockReturnValue(() => {});
   for (const f of [deleteDevice, testDevice, updateDevice, dispatch, reload]) f.mockReset().mockResolvedValue(undefined);
 });
 afterEach(() => vi.restoreAllMocks());
 
 describe("DeviceDetail", () => {
+  it("draws scrollbars on the window and releases them on unmount", () => {
+    const release = vi.fn();
+    attachScrollbars.mockReturnValue(release);
+    const { dialog } = setup();
+    expect(attachScrollbars).toHaveBeenCalledWith(dialog);
+    cleanup();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
   it("detail shows Mute alarm for a Down device", () => {
     const { dialog } = setup();
     expect(within(dialog).getByRole("button", { name: "Mute alarm" })).not.toHaveAttribute("aria-pressed");

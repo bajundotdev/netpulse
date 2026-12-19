@@ -4,12 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import InterfacesSection from "./InterfacesSection";
 import type { InterfaceOut, LiveDevice } from "@/types";
 
-const { listInterfaces, interfaceChanges, interfaceSamples } = vi.hoisted(() => ({
+const { listInterfaces, interfaceChanges, interfaceSamples, attachScrollbars } = vi.hoisted(() => ({
+  attachScrollbars: vi.fn(),
   listInterfaces: vi.fn(),
   interfaceChanges: vi.fn(),
   interfaceSamples: vi.fn(),
 }));
 vi.mock("@/api/client", () => ({ listInterfaces, interfaceChanges, interfaceSamples }));
+vi.mock("@/features/scrollbars", () => ({ attachScrollbars }));
 
 const row = (over: Partial<InterfaceOut>): InterfaceOut => ({
   if_index: 1,
@@ -46,11 +48,18 @@ function setup(dev: LiveDevice = device) {
 }
 
 beforeEach(() => {
+  attachScrollbars.mockReset().mockReturnValue(() => {});
   listInterfaces.mockReset().mockResolvedValue(rows);
 });
 afterEach(() => vi.useRealTimers());
 
 describe("InterfacesSection", () => {
+  it("draws scrollbars on the interface list", async () => {
+    setup();
+    await screen.findByText("Gi1/0/1");
+    expect(attachScrollbars).toHaveBeenCalledWith(screen.getByRole("region", { name: "Interface list" }));
+  });
+
   it("renders the columns and one row per interface with status tones", async () => {
     setup();
     expect(await screen.findByText("Gi1/0/1")).toBeInTheDocument();

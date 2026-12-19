@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { deleteDevice, testDevice, updateDevice } from "@/api/client";
 import InterfacesSection from "@/components/InterfacesSection";
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { certExpiryLine, httpResultDetail } from "@/features/http";
 import { KIND_LABELS, formatResultValue, statusVariant } from "@/features/format";
+import { attachScrollbars } from "@/features/scrollbars";
 import { summarize } from "@/features/interfaces";
 import { useMonitor } from "@/state/MonitorContext";
 import type { LiveDevice, ResultOut } from "@/types";
@@ -79,7 +80,16 @@ function endpointOf(url: string | null | undefined): string | null {
 
 export default function DeviceDetail({ device, onClose, onEdit }: Props) {
   const { dispatch, reload } = useMonitor();
-  const contentRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  // Keeps the element for the focus rule below, and draws the scrollbars on it.
+  const setContent = useCallback((element: HTMLDivElement | null) => {
+    contentRef.current = element;
+    const release = attachScrollbars(element);
+    return () => {
+      release();
+      contentRef.current = null;
+    };
+  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tested, setTested] = useState<ResultOut[] | null>(null);
@@ -145,7 +155,7 @@ export default function DeviceDetail({ device, onClose, onEdit }: Props) {
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
-        ref={contentRef}
+        ref={setContent}
         className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"
         aria-describedby={undefined}
         // Focus the dialog itself, not its first button (Delete): Enter must not start a delete.

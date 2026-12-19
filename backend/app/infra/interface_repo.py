@@ -219,7 +219,8 @@ class InterfaceRepository:
         while True:
             stmt = select(InterfaceSampleRow).where(
                 InterfaceSampleRow.device_id == device_id,
-                InterfaceSampleRow.ts >= lo,
+                # Starts at the last row read, so SQLite does not rescan the window every page.
+                InterfaceSampleRow.ts >= (last_ts or lo),
                 InterfaceSampleRow.ts <= hi,
             )
             if if_indexes is not None:

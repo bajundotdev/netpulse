@@ -15,6 +15,7 @@ import {
   summarize,
   type InterfaceFilter,
 } from "@/features/interfaces";
+import { attachScrollbars } from "@/features/scrollbars";
 import type { CheckOut, InterfaceOut, LiveDevice } from "@/types";
 
 const REFRESH_MS = 60_000;
@@ -113,7 +114,7 @@ function InterfacesTable({ device, check }: { device: LiveDevice; check: CheckOu
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
-          <div role="region" aria-label="Interface list" tabIndex={0} className="max-h-72 overflow-auto rounded-md border">
+          <div ref={attachScrollbars} role="region" aria-label="Interface list" tabIndex={0} className="max-h-72 overflow-auto rounded-md border">
             <table aria-label="Interfaces" className="w-full text-sm">
               <thead className="sticky top-0 bg-background">
                 <tr className="border-b text-left text-muted-foreground">

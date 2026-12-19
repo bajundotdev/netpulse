@@ -4,7 +4,9 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import DeviceForm from "./DeviceForm";
 
-const { createDevice } = vi.hoisted(() => ({ createDevice: vi.fn() }));
+const { createDevice, attachScrollbars } = vi.hoisted(() => ({ createDevice: vi.fn(), attachScrollbars: vi.fn() }));
+
+vi.mock("@/features/scrollbars", () => ({ attachScrollbars }));
 
 vi.mock("@/api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/client")>();
@@ -31,6 +33,13 @@ async function openForm() {
 describe("DeviceForm", () => {
   beforeEach(() => {
     createDevice.mockReset();
+    attachScrollbars.mockReset().mockReturnValue(() => {});
+  });
+
+  it("draws scrollbars on the window", async () => {
+    render(<Harness />);
+    const dialog = await openForm();
+    expect(attachScrollbars).toHaveBeenCalledWith(dialog);
   });
 
   it("opens on the General tab", async () => {

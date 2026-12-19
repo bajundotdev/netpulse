@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -138,6 +138,22 @@ def test_new_info_events_start_acknowledged_others_do_not(events):
     warn = events.add(DomainEvent(None, Severity.WARNING, EventKind.STATUS_CHANGE, "sw1 DEGRADED"))
     crit = events.add(DomainEvent(None, Severity.CRITICAL, EventKind.STATUS_CHANGE, "sw1 DOWN"))
     assert (info["acknowledged"], warn["acknowledged"], crit["acknowledged"]) == (True, False, False)
+
+
+def test_event_page_window_and_paging(events):
+    t0 = datetime(2026, 11, 11, 12, 0, tzinfo=UTC)
+    t1, t2 = t0 + timedelta(minutes=1), t0 + timedelta(minutes=2)
+    for i, t in enumerate((t0, t1, t2)):
+        events.add(DomainEvent(None, Severity.INFO, EventKind.CHECK_ERROR, f"m{i}", ts=t))
+    first = events.page(t0, t2, 0, 1)
+    assert [e["message"] for e in first] == ["m0"]
+    assert first[0]["ts"] == t0 and first[0]["ts"].tzinfo is UTC
+    second = events.page(t0, t2, first[-1]["id"], 1)
+    assert [e["message"] for e in second] == ["m1"]
+    assert events.page(t0, t2, second[-1]["id"], 1) == []
+    assert set(first[0]) == {
+        "id", "ts", "device_id", "severity", "kind", "message", "status", "previous_status", "acknowledged",
+    }
 
 
 def test_ack_and_clear(events):

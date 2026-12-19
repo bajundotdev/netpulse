@@ -3,6 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import TopBar from "./TopBar";
 
+vi.mock("./LazyDialogs", () => ({
+  DialogBoundary: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  ExportAllDialog: ({ open }: { open: boolean }) => (open ? <div role="dialog">Export all dialog</div> : null),
+}));
+
 beforeEach(() => {
   localStorage.clear();
   document.documentElement.classList.remove("dark");
@@ -42,5 +47,12 @@ describe("TopBar", () => {
     expect(onAdd).toHaveBeenCalledOnce();
     await userEvent.click(screen.getByRole("button", { name: "Enable notifications" }));
     expect(screen.queryByRole("button", { name: "Enable notifications" })).toBeNull();
+  });
+
+  it("opens the Export all dialog", async () => {
+    render(<TopBar connected onAdd={() => {}} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Export all" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 });

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import Radio from "@/components/Radio";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { exportUrl } from "@/features/interfaces";
@@ -9,27 +10,6 @@ type Span = "24h" | "7d" | "custom";
 
 const HOUR = 3_600_000;
 const MAX_INDEXES = 500; // the server's limit on if_index values per export
-
-function Radio<T extends string>({
-  name,
-  value,
-  current,
-  label,
-  onChange,
-}: {
-  name: string;
-  value: T;
-  current: T;
-  label: string;
-  onChange: (v: T) => void;
-}) {
-  return (
-    <label className="flex items-center gap-1.5 text-sm">
-      <input type="radio" name={name} checked={current === value} onChange={() => onChange(value)} />
-      {label}
-    </label>
-  );
-}
 
 // Fragment: the toggle button goes in the section header, the form takes the full row below it.
 export default function ExportInterfaces({

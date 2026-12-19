@@ -41,6 +41,7 @@ from app.monitoring.traffic import Sink as TrafficSink
 from app.monitoring.traffic import TrafficSampler
 from app.services.devices import DeviceService, ValidationFailed
 from app.services.events import EventLogWriter, EventService
+from app.services.export import ExportService
 from app.services.history import HistoryService, HistoryWriter
 from app.services.interfaces import InterfaceRecorder, InterfaceService
 
@@ -70,6 +71,7 @@ class Container:
     interfaces: InterfaceRepository
     interface_recorder: InterfaceRecorder
     interface_service: InterfaceService
+    export_service: ExportService
     history_writer: HistoryWriter
     history_service: HistoryService
 
@@ -112,6 +114,9 @@ def _build_container(
         sampler=sampler,
     )
     devices = DeviceService(device_repo, check_repo, monitor, store, bus, db)
+    interface_service = InterfaceService(
+        interface_repo, db, devices, settings.traffic_days, CHANGES_RETENTION
+    )
     return Container(
         settings=settings,
         session_factory=session_factory,
@@ -127,8 +132,9 @@ def _build_container(
         history=history_repo,
         interfaces=interface_repo,
         interface_recorder=interface_recorder,
-        interface_service=InterfaceService(
-            interface_repo, db, devices, settings.traffic_days, CHANGES_RETENTION
+        interface_service=interface_service,
+        export_service=ExportService(
+            event_repo, history_repo, device_repo, check_repo, interface_service, db, RETENTION
         ),
         history_writer=history_writer,
         history_service=HistoryService(history_repo, device_repo, db),

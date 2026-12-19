@@ -9,14 +9,17 @@ import { Button } from "@/components/ui/button";
 // newly named ones.
 const loadDetail = () => import("./DeviceDetail");
 const loadForm = () => import("./DeviceForm");
+const loadExportAll = () => import("./ExportAllDialog");
 
 export const DeviceDetail = lazy(loadDetail);
 export const DeviceForm = lazy(loadForm);
+export const ExportAllDialog = lazy(loadExportAll);
 
 /** Fetch the dialog code ahead of the first click. If this fails, opening a dialog tries again. */
 export function preloadDialogs(): void {
   loadDetail().catch(() => {});
   loadForm().catch(() => {});
+  loadExportAll().catch(() => {});
 }
 
 interface BoundaryProps {
