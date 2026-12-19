@@ -27,7 +27,12 @@ export function attachScrollbars(element: HTMLElement | null): () => void {
   let destroy: (() => void) | null = null;
   let cancelled = false;
   const attach = (loaded: Library) => {
-    if (!cancelled) destroy = loaded.draw(element);
+    if (cancelled) return;
+    try {
+      destroy = loaded.draw(element);
+    } catch {
+      // Drawing failed: the area keeps its native scrollbar.
+    }
   };
   // Once loaded, attach in the same tick, so a dialog never flashes a native bar.
   if (library) attach(library);

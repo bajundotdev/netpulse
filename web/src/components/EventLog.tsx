@@ -7,6 +7,7 @@ import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { formatEventTime, severityVariant } from "@/features/format";
+import { attachScrollbars } from "@/features/scrollbars";
 import { cn } from "@/lib/utils";
 import { useMonitor } from "@/state/MonitorContext";
 
@@ -95,7 +96,7 @@ export default function EventLog() {
           </AlertAction>
         </Alert>
       )}
-      <div className="max-h-[70vh] overflow-y-auto">
+      <div ref={attachScrollbars} className="max-h-[70vh] overflow-y-auto">
         <table className="w-full text-sm">
           <tbody>
             {events.length === 0 && (

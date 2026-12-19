@@ -3,6 +3,7 @@ import Radio from "@/components/Radio";
 import { buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { attachScrollbars } from "@/features/scrollbars";
 import { exportAllUrl, type Part } from "@/features/exportAll";
 import { cn } from "cn";
 
@@ -86,8 +87,9 @@ export default function ExportAllDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        ref={attachScrollbars}
         aria-describedby={undefined}
-        className="sm:max-w-lg"
+        className="max-h-[90vh] overflow-y-auto sm:max-w-lg"
         onCloseAutoFocus={
           returnFocusRef
             ? (e) => {

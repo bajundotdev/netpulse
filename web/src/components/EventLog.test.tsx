@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EventLog from "./EventLog";
 import type { EventOut, MonitorState } from "@/types";
 
-const { ackEvent, clearEvents, dispatch, monitor } = vi.hoisted(() => ({
+const { ackEvent, clearEvents, dispatch, monitor, attachScrollbars } = vi.hoisted(() => ({
+  attachScrollbars: vi.fn(),
   ackEvent: vi.fn(),
   clearEvents: vi.fn(),
   dispatch: vi.fn(),
@@ -12,6 +13,7 @@ const { ackEvent, clearEvents, dispatch, monitor } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/api/client", () => ({ ackEvent, clearEvents }));
+vi.mock("@/features/scrollbars", () => ({ attachScrollbars }));
 vi.mock("@/state/MonitorContext", () => ({
   useMonitor: () => ({ state: monitor.state, dispatch, reload: vi.fn() }),
 }));
@@ -31,6 +33,7 @@ const ev = (id: number, over: Partial<EventOut> = {}): EventOut => ({
 });
 
 beforeEach(() => {
+  attachScrollbars.mockReset().mockReturnValue(() => {});
   ackEvent.mockReset().mockResolvedValue(undefined);
   clearEvents.mockReset().mockResolvedValue({ cleared: 2 });
   dispatch.mockReset();
@@ -52,6 +55,11 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("EventLog", () => {
+  it("draws scrollbars on the element that holds the events table", () => {
+    render(<EventLog />);
+    expect(attachScrollbars).toHaveBeenCalledWith(screen.getByRole("table").parentElement);
+  });
+
   it("offers Ack only on unacknowledged rows and acks through the API", async () => {
     render(<EventLog />);
     expect(screen.getAllByRole("button", { name: "Ack" })).toHaveLength(2);

@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { exportAllUrl } from "@/features/exportAll";
 import ExportAllDialog from "./ExportAllDialog";
 
+const { attachScrollbars } = vi.hoisted(() => ({ attachScrollbars: vi.fn() }));
+vi.mock("@/features/scrollbars", () => ({ attachScrollbars }));
+
 const NOW = Date.parse("2026-12-18T12:00:00Z");
 const HOUR = 3_600_000;
 
@@ -12,12 +15,20 @@ const link = () => screen.getByText("Download ZIP").closest("a")!;
 const box = (name: string) => screen.getByRole("checkbox", { name });
 
 beforeEach(() => {
+  attachScrollbars.mockReset().mockReturnValue(() => {});
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
 });
 afterEach(() => vi.useRealTimers());
 
 describe("ExportAllDialog", () => {
+  it("scrolls inside the screen and draws scrollbars on the window", () => {
+    render(<ExportAllDialog open onOpenChange={() => {}} />);
+    const dialog = screen.getByRole("dialog");
+    expect(attachScrollbars).toHaveBeenCalledWith(dialog);
+    expect(dialog).toHaveClass("max-h-[90vh]", "overflow-y-auto");
+  });
+
   it("renders nothing while closed", () => {
     render(<ExportAllDialog open={false} onOpenChange={() => {}} />);
     expect(screen.queryByText("Download ZIP")).toBeNull();

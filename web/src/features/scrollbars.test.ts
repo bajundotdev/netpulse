@@ -90,6 +90,34 @@ describe("attachScrollbars", () => {
     expect(draw).toHaveBeenCalledTimes(1);
   });
 
+  it("a draw that throws leaves native scrolling, once loaded", async () => {
+    const draw = vi.fn(() => {
+      throw new Error("no layout");
+    });
+    const attach = await setup(() => ({ draw }));
+    attach(element);
+    await tick();
+    draw.mockClear();
+    let cleanup: () => void = () => {};
+    expect(() => (cleanup = attach(element))).not.toThrow();
+    expect(draw).toHaveBeenCalledTimes(1);
+    expect(() => cleanup()).not.toThrow();
+    await tick();
+    expect(unhandled).toEqual([]);
+  });
+
+  it("a draw that throws leaves native scrolling, while loading", async () => {
+    const draw = vi.fn(() => {
+      throw new Error("no layout");
+    });
+    const attach = await setup(() => ({ draw }));
+    const cleanup = attach(element);
+    await tick();
+    expect(draw).toHaveBeenCalledTimes(1);
+    expect(() => cleanup()).not.toThrow();
+    expect(unhandled).toEqual([]);
+  });
+
   it("null is ignored", async () => {
     const factory = vi.fn(() => ({ draw: vi.fn() }));
     const attach = await setup(factory);

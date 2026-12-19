@@ -11,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { KIND_LABELS } from "@/features/format";
 import { HttpFormError, applyHttpChanges, desiredHttpChecks, httpFormsOf, type HttpSaveError } from "@/features/http";
 import { applyPortChanges, portsOf, withPendingPort, type BaselineError } from "@/features/ports";
+import { attachScrollbars } from "@/features/scrollbars";
 import { applySnmpChanges, buildSnmpPayload, desiredSnmpChecks, snmpFormOf } from "@/features/snmp";
 import type { CheckOut, DeviceIn, DeviceKind, DeviceOut, Liveness } from "@/types";
 
@@ -243,6 +244,7 @@ export default function DeviceForm({ device, onSaved, onClose }: Props) {
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
+        ref={attachScrollbars}
         className="max-h-[90vh] overflow-y-auto sm:max-w-lg"
         aria-describedby={undefined}
         // Static backdrop: a click outside must not throw away the typed values.
