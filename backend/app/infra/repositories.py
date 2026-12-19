@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased, sessionmaker
 
@@ -235,6 +235,31 @@ class EventRepository:
             s.commit()
             return self._to_dict(row)
 
+    # Defined before list(), whose name shadows the builtin in annotations below it.
+    def page(self, start: datetime, end: datetime, after_id: int, limit: int) -> list[dict]:
+        """Events in [start, end) with id > after_id, by id: one short session per chunk."""
+        stmt = (
+            select(EventRow)
+            .where(EventRow.ts >= _naive_utc(start), EventRow.ts < _naive_utc(end), EventRow.id > after_id)
+            .order_by(EventRow.id)
+            .limit(limit)
+        )
+        with self._sf() as s:
+            return [
+                {
+                    "id": r.id,
+                    "ts": r.ts.replace(tzinfo=UTC),
+                    "device_id": r.device_id,
+                    "severity": r.severity,
+                    "kind": r.kind,
+                    "message": r.message,
+                    "status": r.status,
+                    "previous_status": r.previous_status,
+                    "acknowledged": r.acknowledged,
+                }
+                for r in s.scalars(stmt)
+            ]
+
     def list(
         self,
         device_id: int | None = None,
@@ -327,6 +352,30 @@ class StatusHistoryRepository:
         with self._sf() as s:
             rows = s.execute(select(ranked.c.device_id, ranked.c.status).where(ranked.c.rn == 1))
             return {device_id: status for device_id, status in rows}
+
+    def page(
+        self,
+        start: datetime,
+        end: datetime,
+        after: tuple[int, datetime, int] | None,
+        limit: int,
+    ) -> list[dict]:
+        """Rows in [start, end) by (device_id, ts, id), strictly after the `after` key."""
+        stmt = select(StatusHistoryRow).where(
+            StatusHistoryRow.ts >= _naive_utc(start), StatusHistoryRow.ts < _naive_utc(end)
+        )
+        if after is not None:
+            device_id, ts, id = after
+            stmt = stmt.where(
+                tuple_(StatusHistoryRow.device_id, StatusHistoryRow.ts, StatusHistoryRow.id)
+                > tuple_(device_id, _naive_utc(ts), id)
+            )
+        stmt = stmt.order_by(StatusHistoryRow.device_id, StatusHistoryRow.ts, StatusHistoryRow.id).limit(limit)
+        with self._sf() as s:
+            return [
+                {"id": r.id, "device_id": r.device_id, "ts": r.ts.replace(tzinfo=UTC), "status": r.status}
+                for r in s.scalars(stmt)
+            ]
 
     def window_rows(self, start: datetime, end: datetime) -> dict[int, list[Transition]]:
         """Per device, rows in [start, end] by (ts, id), plus its newest row before start."""

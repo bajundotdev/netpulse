@@ -124,6 +124,20 @@ def test_clear_event_log_leaves_history(events, repo, session_factory):
     assert count(session_factory) == 1
 
 
+def test_history_page_orders_by_device_then_time(repo):
+    repo.add(2, "UP", at(1))
+    repo.add(1, "UP", at(2))
+    repo.add(2, "DOWN", at(3))
+    repo.add(1, "DOWN", at(4))
+    repo.add(1, "UP", at(60))  # end is exclusive
+    got, after = [], None
+    while page := repo.page(T, at(60), after, 1):
+        got += [(r["device_id"], r["ts"], r["status"]) for r in page]
+        after = (page[-1]["device_id"], page[-1]["ts"], page[-1]["id"])
+    assert got == [(1, at(2), "UP"), (1, at(4), "DOWN"), (2, at(1), "UP"), (2, at(3), "DOWN")]
+    assert got[0][1].tzinfo is UTC
+
+
 def test_last_known_statuses_ignore_stopped_and_unknown(repo, devices):
     repo.add(1, "UP", at(-300))
     repo.add(1, "STOPPED", at(-200))
