@@ -161,6 +161,9 @@ class InterfaceService:
 
         return await self._run(read)
 
+    def retention(self, what: ExportKind) -> timedelta:
+        return self._changes_retention if what == "changes" else timedelta(days=self._traffic_days)
+
     async def export(
         self,
         device_id: int,
@@ -172,10 +175,7 @@ class InterfaceService:
         """Filename and the streamed CSV. The device is looked up (404) before streaming
         starts; the window start is clamped to the retention of `what`."""
         device = await self._devices.get(device_id)
-        retention = (
-            self._changes_retention if what == "changes" else timedelta(days=self._traffic_days)
-        )
-        start = max(start, self._clock() - retention)
+        start = max(start, self._clock() - self.retention(what))
         stamp = lambda t: t.astimezone(UTC).strftime("%Y%m%d-%H%M")  # noqa: E731
         folded = unicodedata.normalize("NFKD", device.name).encode("ascii", "ignore").decode()
         safe = _FILENAME_UNSAFE.sub("_", folded)
@@ -208,9 +208,30 @@ class InterfaceService:
         end: datetime,
     ) -> AsyncIterator[str]:
         yield CSV_BOM + _line(*(CHANGES_COLUMNS if what == "changes" else TRAFFIC_COLUMNS))
+        async for part in self.lines(
+            device_id, device_name, what, start, end, if_indexes=if_indexes, oldest_first=False
+        ):
+            yield part
+
+    async def lines(
+        self,
+        device_id: int,
+        device_name: str,
+        what: ExportKind,
+        start: datetime,
+        end: datetime,
+        *,
+        if_indexes: list[int] | None = None,
+        oldest_first: bool = True,
+    ) -> AsyncIterator[str]:
+        """CSV data lines only (no BOM, no header), in chunks of whole rows. The window is not
+        clamped here. Changes come newest first unless `oldest_first`; samples are always
+        oldest first."""
         current = {r["if_index"]: r for r in await self._run(self._repo.current, device_id)}
         if what == "changes":
             rows = await self._run(self._repo.changes, device_id, if_indexes, start, end)
+            if oldest_first:
+                rows.reverse()
             for chunk in _batched(rows, self._chunk):
                 yield "".join(self._change_line(device_name, current, r) for r in chunk)
             return
