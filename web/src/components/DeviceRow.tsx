@@ -3,6 +3,7 @@ import KindIcon from "./KindIcon";
 import HttpChips from "./HttpChips";
 import MuteButton from "./MuteButton";
 import PortChips from "./PortChips";
+import StatusPageChips from "./StatusPageChips";
 import StatusBadge from "./StatusBadge";
 import StatusStrip from "./StatusStrip";
 import { Button } from "@/components/ui/button";
@@ -117,6 +118,7 @@ export default function DeviceRow({ device, history, range, now, expanded, onTog
           )}
           <PortChips device={device} />
           <HttpChips device={device} />
+          <StatusPageChips device={device} />
           <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
             <span>Latency {last == null ? "–" : `${Math.round(last)} ms`}</span>
             {snmp && <span>Uptime {formatUptime(snmp.value as number | string)}</span>}

@@ -18,7 +18,7 @@ const TONES: Record<ChipTone, Variant> = {
   neutral: "secondary",
 };
 
-function Chip({ text, tone, title }: { text: string; tone: ChipTone; title?: string }) {
+export function Chip({ text, tone, title }: { text: string; tone: ChipTone; title?: string }) {
   return (
     <StatusBadge tone={TONES[tone]} className="max-w-full font-normal" title={title || undefined}>
       <span className="truncate">{text}</span>

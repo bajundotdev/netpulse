@@ -4,6 +4,7 @@ from sqlalchemy import Engine, text
 _COLUMNS = (
     ("devices", "url", "ALTER TABLE devices ADD COLUMN url VARCHAR"),
     ("checks", "secret_enc", "ALTER TABLE checks ADD COLUMN secret_enc VARCHAR"),
+    ("devices", "status_parts", "ALTER TABLE devices ADD COLUMN status_parts JSON"),
 )
 
 

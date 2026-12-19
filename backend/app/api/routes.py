@@ -21,6 +21,8 @@ from app.schemas import (
     InterfaceSampleOut,
     ResultOut,
     Severity,
+    StatusPageIn,
+    StatusPageOut,
 )
 from app.services.devices import DeviceService
 from app.services.events import EventService
@@ -102,6 +104,11 @@ class _TempFileResponse(FileResponse):
 @router.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@router.post("/status-page")
+async def preview_status_page(data: StatusPageIn, request: Request) -> StatusPageOut:
+    return await _devices(request).preview_status_page(data.url)
 
 
 @router.get("/devices")

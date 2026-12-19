@@ -33,6 +33,7 @@ from app.infra.repositories import (
 )
 from app.monitoring.certs import CertReader
 from app.monitoring.checkers.http import HttpClientPool
+from app.monitoring.checkers.status_page import fetch_status_page
 from app.monitoring.factory import CheckerFactory, default_factory
 from app.monitoring.monitor import Monitor
 from app.monitoring.snmp_client import PysnmpClient
@@ -80,6 +81,7 @@ def _build_container(
     settings: Settings,
     factory: CheckerFactory | None,
     traffic_sampler: Callable[[TrafficSink], TrafficSampler] | None = None,
+    http_pool: HttpClientPool | None = None,
 ) -> Container:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     box = SecretBox(settings.key_path)
@@ -104,7 +106,7 @@ def _build_container(
         bus.subscribe(topic, partial(broadcaster.handle, topic))
 
     snmp_client = PysnmpClient()
-    http_pool = HttpClientPool()
+    http_pool = http_pool or HttpClientPool()
     sink = interface_recorder.record_samples
     sampler = traffic_sampler(sink) if traffic_sampler else TrafficSampler(snmp_client, sink)
     monitor = Monitor(
@@ -113,7 +115,9 @@ def _build_container(
         bus,
         sampler=sampler,
     )
-    devices = DeviceService(device_repo, check_repo, monitor, store, bus, db)
+    devices = DeviceService(
+        device_repo, check_repo, monitor, store, bus, db, partial(fetch_status_page, http_pool)
+    )
     interface_service = InterfaceService(
         interface_repo, db, devices, settings.traffic_days, CHANGES_RETENTION
     )
@@ -166,12 +170,13 @@ def create_app(
     factory: CheckerFactory | None = None,
     start_monitor: bool = True,
     traffic_sampler: Callable[[TrafficSink], TrafficSampler] | None = None,
+    http_pool: HttpClientPool | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        c = _build_container(settings, factory, traffic_sampler)
+        c = _build_container(settings, factory, traffic_sampler, http_pool)
         app.state.container = c
         prune_task: asyncio.Task | None = None
         try:

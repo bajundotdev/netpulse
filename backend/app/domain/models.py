@@ -35,6 +35,7 @@ class CheckType(StrEnum):
     SNMP_IF = "snmp_if"
     SNMP_OID = "snmp_oid"
     HTTP = "http"
+    STATUS_PAGE = "status_page"
 
 
 @dataclass(frozen=True)
@@ -76,12 +77,17 @@ class DeviceConfig:
     url: str | None = None
     snmp: SnmpSettings | None = None
     checks: tuple[CheckConfig, ...] = ()
+    status_parts: tuple[dict[str, str], ...] = ()  # chosen parts of a third-party status page
 
     def liveness_check(self) -> CheckConfig:
         if self.liveness == "tcp":
             return CheckConfig(None, CheckType.TCP, {"port": self.liveness_port})
         if self.liveness == "http":
             return CheckConfig(None, CheckType.HTTP, {"url": self.url})
+        if self.liveness == "status_page":
+            return CheckConfig(
+                None, CheckType.STATUS_PAGE, {"url": self.url, "parts": list(self.status_parts)}
+            )
         return CheckConfig(None, CheckType.PING, {})
 
 
@@ -95,6 +101,7 @@ class CheckResult:
     reason: str | None = None
     value: Any = None
     slow: bool = False  # ok, but slower than the check's slow_ms
+    degraded: bool = False  # ok, but the service reports trouble or could not be judged
 
 
 @dataclass(frozen=True)

@@ -1,17 +1,21 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from datetime import UTC
 from typing import Any
 
 from app.domain.models import DeviceConfig
+from app.domain.status_page import StatusPage, page_base
 from app.infra.bus import EventBus
 from app.infra.db import CheckRow, DeviceRow
 from app.infra.repositories import CheckRepository, DeviceRepository
+from app.monitoring.checkers.status_page import StatusPageError
 from app.monitoring.monitor import Monitor
 from app.monitoring.status_store import StatusStore
 from app.schemas import (
     SNMP_CHECK_TYPES,
+    THIRDPARTY_CHECKS_MESSAGE,
     CheckIn,
     CheckOut,
     DeviceIn,
@@ -21,12 +25,28 @@ from app.schemas import (
     ResultOut,
     SnmpIn,
     SnmpOut,
+    StatusPageOut,
+    StatusPagePartOut,
+    StatusPartIn,
+    thirdparty_address,
     url_host,
+    validate_interval_floor,
     validate_liveness,
+    validate_thirdparty,
     validate_timing,
     validate_web,
 )
 from app.services.events import RunDb
+
+ReadStatusPage = Callable[[str, int], Awaitable[StatusPage]]
+
+# The preview and the save both read the page with this timeout.
+STATUS_PAGE_TIMEOUT_MS = 10000
+
+KIND_CHANGE_MESSAGE = (
+    "A third-party service can't be changed into another kind, or the reverse. "
+    "Add a new device instead."
+)
 
 # Columns that accept an explicit null in an update; null elsewhere means "unchanged".
 _NULLABLE = {"liveness_port", "notes", "url"}
@@ -91,6 +111,18 @@ def _validate_merged_snmp(snmp: SnmpIn, stored: dict[str, bool]) -> None:
             raise ValidationFailed("SNMPv3 privacy requires a priv key")
 
 
+def _resolve_parts(page: StatusPage, wanted: list[StatusPartIn]) -> list[dict[str, str]]:
+    """The chosen parts, named as the vendor's page names them; each must be listed there."""
+    by_id = {p.id: p for p in page.parts}
+    resolved = []
+    for want in wanted:
+        found = by_id.get(want.id)
+        if found is None:
+            raise ValidationFailed(f"The status page doesn't list this part: {want.name}")
+        resolved.append({"id": found.id, "name": found.name})
+    return resolved
+
+
 def _utc(dt):
     return dt.replace(tzinfo=UTC)
 
@@ -116,6 +148,7 @@ class DeviceService:
         store: StatusStore,
         bus: EventBus,
         run: RunDb = asyncio.to_thread,
+        read_page: ReadStatusPage | None = None,
     ) -> None:
         self._devices = devices
         self._checks = checks
@@ -123,6 +156,19 @@ class DeviceService:
         self._store = store
         self._bus = bus
         self._run = run
+        self._read_page = read_page
+
+    async def _read(self, url: str) -> StatusPage:
+        """Reads a vendor's status page; call it outside the database thread."""
+        base = page_base(url)
+        if self._read_page is None:
+            raise ValidationFailed("Status pages cannot be read here")
+        try:
+            return await self._read_page(base, STATUS_PAGE_TIMEOUT_MS)
+        except StatusPageError as exc:
+            raise ValidationFailed(
+                f"Couldn't read a status page at {base} ({exc.reason})"
+            ) from None
 
     async def _changed(self, device_id: int, change: str) -> None:
         """Tells open pages (other tabs, API users) to reload the device list."""
@@ -159,6 +205,9 @@ class DeviceService:
             snmp=snmp,
             notes=row.notes,
             checks=[self._check_row_out(c) for c in self._checks.list_for_device(row.id)],
+            status_parts=(
+                [StatusPartIn(**p) for p in row.status_parts] if row.status_parts else None
+            ),
             created_at=_utc(row.created_at),
             updated_at=_utc(row.updated_at),
         )
@@ -175,46 +224,97 @@ class DeviceService:
         if data.type == "http" and data.params.get("auth") and not data.secret and not stored:
             raise ValidationFailed("auth needs a secret")
 
-    def _create_sync(self, data: DeviceIn) -> tuple[DeviceOut, DeviceConfig]:
+    def _create_sync(
+        self, data: DeviceIn, parts: list[dict[str, str]] | None
+    ) -> tuple[DeviceOut, DeviceConfig]:
         for check in data.checks:  # validate everything before the first write
             self._require_secret(check, stored=False)
-        fields = data.model_dump(exclude={"snmp", "checks"})
+        fields = data.model_dump(exclude={"snmp", "checks", "status_parts"})
+        fields["status_parts"] = parts
         fields.update(_snmp_fields(data.snmp))
         row = self._devices.create(fields)
         for check in data.checks:
             self._checks.create(row.id, check.model_dump())
         return self._out(row), self._devices.to_config(row)
 
-    def _update_sync(self, id: int, data: DeviceUpdate) -> tuple[DeviceOut, DeviceConfig]:
+    def _plan_update(
+        self, id: int, data: DeviceUpdate
+    ) -> tuple[dict[str, Any], str | None, list[StatusPartIn] | None]:
+        """Validates the merged result of an update before anything is read or written.
+
+        Returns the columns to write, plus the status page to read first (None when the url
+        and the chosen parts are as stored) and the parts to look for on it.
+        """
         current = self._devices.get(id)
-        sent = data.model_dump(exclude_unset=True, exclude={"snmp"})
+        sent = data.model_dump(exclude_unset=True, exclude={"snmp", "status_parts"})
         fields = {k: v for k, v in sent.items() if v is not None or k in _NULLABLE}
+        kind = fields.get("kind", current.kind)
+        if (kind == "thirdparty") != (current.kind == "thirdparty"):
+            raise ValidationFailed(KIND_CHANGE_MESSAGE)
+        read_url: str | None = None
+        wanted: list[StatusPartIn] | None = None
         try:
             validate_timing(
                 fields.get("interval_s", current.interval_s),
                 fields.get("timeout_ms", current.timeout_ms),
             )
-            kind = fields.get("kind", current.kind)
             url = fields.get("url", current.url)
             liveness = fields.get("liveness", current.liveness)
             validate_liveness(liveness, fields.get("liveness_port", current.liveness_port), url)
             validate_web(kind, liveness, url)
+            validate_thirdparty(kind, liveness, url)
+            validate_interval_floor(kind, fields.get("interval_s", current.interval_s))
             if kind == "web" and "host" not in fields and (
                 "url" in fields or current.kind != "web"
             ):
                 fields["host"] = url_host(url) or current.host  # host follows the url
+            if kind == "thirdparty":
+                base, fields["host"] = thirdparty_address(url)
+                fields["url"] = base
+                read_url, wanted = self._plan_parts(current, base, data, fields)
+            elif data.status_parts is not None:
+                raise ValueError("status_parts is only for a third-party service")
         except ValueError as exc:
             raise ValidationFailed(str(exc)) from exc
         if "snmp" in data.model_fields_set:
             if data.snmp is not None:
+                if kind == "thirdparty":
+                    raise ValidationFailed(THIRDPARTY_CHECKS_MESSAGE)
                 _validate_merged_snmp(data.snmp, self._devices.secret_flags(current))
             fields.update(_snmp_fields(data.snmp))
             if data.snmp is None and any(
                 c.type in SNMP_CHECK_TYPES for c in self._checks.list_for_device(id)
             ):
                 raise ValidationFailed("delete the device's SNMP checks before removing SNMP")
+        return fields, read_url, wanted
+
+    @staticmethod
+    def _plan_parts(
+        current: DeviceRow, base: str, data: DeviceUpdate, fields: dict[str, Any]
+    ) -> tuple[str | None, list[StatusPartIn] | None]:
+        """Sets fields["status_parts"] where it can be settled without the page, else says what
+        to look for on it. A new address drops the old parts: their ids belong to the old page."""
+        sent = data.status_parts
+        if base != (page_base(current.url) if current.url else None):
+            fields["status_parts"] = None
+            return base, sent
+        if "status_parts" not in data.model_fields_set:
+            return None, None
+        if sent is None:
+            fields["status_parts"] = None
+            return None, None
+        if {p.id for p in sent} == {p["id"] for p in current.status_parts or ()}:
+            fields["status_parts"] = [p.model_dump() for p in sent]  # only names changed
+            return None, None
+        return base, sent
+
+    def _write_update(self, id: int, fields: dict[str, Any]) -> tuple[DeviceOut, DeviceConfig]:
         row = self._devices.update(id, fields)
         return self._out(row), self._devices.to_config(row)
+
+    def _forbid_for_thirdparty(self, device_id: int) -> None:
+        if self._devices.get(device_id).kind == "thirdparty":
+            raise ValidationFailed(THIRDPARTY_CHECKS_MESSAGE)
 
     def _status_row(self, row: DeviceRow) -> DeviceStatusOut:
         state = self._store.state(row.id)
@@ -246,14 +346,33 @@ class DeviceService:
     async def get(self, id: int) -> DeviceOut:
         return await self._run(lambda: self._out(self._devices.get(id)))
 
+    async def preview_status_page(self, url: str) -> StatusPageOut:
+        base = page_base(url)
+        page = await self._read(base)
+        return StatusPageOut(
+            url=base,
+            name=page.name,
+            description=page.description,
+            parts=[StatusPagePartOut(id=p.id, name=p.name, group=p.group) for p in page.parts],
+        )
+
     async def create(self, data: DeviceIn) -> DeviceOut:
-        out, config = await self._run(self._create_sync, data)
+        parts = None
+        if data.kind == "thirdparty":
+            assert data.url is not None  # DeviceIn requires it for this kind
+            page = await self._read(data.url)  # before the first write
+            parts = _resolve_parts(page, data.status_parts) if data.status_parts else None
+        out, config = await self._run(self._create_sync, data, parts)
         await self._monitor.upsert(config)
         await self._changed(out.id, "created")
         return out
 
     async def update(self, id: int, data: DeviceUpdate) -> DeviceOut:
-        out, config = await self._run(self._update_sync, id, data)
+        fields, read_url, wanted = await self._run(self._plan_update, id, data)
+        if read_url is not None:
+            page = await self._read(read_url)  # before the first write
+            fields["status_parts"] = _resolve_parts(page, wanted) if wanted else None
+        out, config = await self._run(self._write_update, id, fields)
         await self._monitor.upsert(config)
         await self._changed(id, "updated")
         return out
@@ -278,6 +397,7 @@ class DeviceService:
 
     async def add_check(self, device_id: int, data: CheckIn) -> CheckOut:
         def run() -> tuple[CheckOut, DeviceConfig]:
+            self._forbid_for_thirdparty(device_id)
             if data.type in SNMP_CHECK_TYPES:
                 self._require_snmp(device_id)
             self._require_secret(data, stored=False)
@@ -293,6 +413,7 @@ class DeviceService:
         def run() -> tuple[CheckOut, DeviceConfig]:
             current = self._checks.get(id)
             device_id = current.device_id
+            self._forbid_for_thirdparty(device_id)
             if data.type in SNMP_CHECK_TYPES:
                 self._require_snmp(device_id)
             # A kept secret only counts for the same kind of check.

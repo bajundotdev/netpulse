@@ -22,6 +22,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/status-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Status Page */
+        post: operations["preview_status_page_api_status_page_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/devices": {
         parameters: {
             query?: never;
@@ -355,7 +372,7 @@ export interface components {
              * @default other
              * @enum {string}
              */
-            kind?: "dc" | "server" | "switch" | "printer" | "other" | "web";
+            kind?: "dc" | "server" | "switch" | "printer" | "other" | "web" | "thirdparty";
             /** Url */
             url?: string | null;
             /**
@@ -365,11 +382,8 @@ export interface components {
             enabled?: boolean;
             /** Interval S */
             interval_s?: number | null;
-            /**
-             * Fail Threshold
-             * @default 2
-             */
-            fail_threshold?: number;
+            /** Fail Threshold */
+            fail_threshold?: number | null;
             /** Timeout Ms */
             timeout_ms?: number | null;
             /**
@@ -377,7 +391,7 @@ export interface components {
              * @default ping
              * @enum {string}
              */
-            liveness?: "ping" | "tcp" | "http";
+            liveness?: "ping" | "tcp" | "http" | "status_page";
             /** Liveness Port */
             liveness_port?: number | null;
             snmp?: components["schemas"]["SnmpIn"] | null;
@@ -385,6 +399,8 @@ export interface components {
             notes?: string | null;
             /** Checks */
             checks?: components["schemas"]["CheckIn"][];
+            /** Status Parts */
+            status_parts?: components["schemas"]["StatusPartIn"][] | null;
         };
         /** DeviceOut */
         DeviceOut: {
@@ -415,6 +431,8 @@ export interface components {
             notes: string | null;
             /** Checks */
             checks: components["schemas"]["CheckOut"][];
+            /** Status Parts */
+            status_parts: components["schemas"]["StatusPartIn"][] | null;
             /**
              * Created At
              * Format: date-time
@@ -453,7 +471,7 @@ export interface components {
             /** Host */
             host?: string | null;
             /** Kind */
-            kind?: ("dc" | "server" | "switch" | "printer" | "other" | "web") | null;
+            kind?: ("dc" | "server" | "switch" | "printer" | "other" | "web" | "thirdparty") | null;
             /** Url */
             url?: string | null;
             /** Enabled */
@@ -465,12 +483,14 @@ export interface components {
             /** Timeout Ms */
             timeout_ms?: number | null;
             /** Liveness */
-            liveness?: ("ping" | "tcp" | "http") | null;
+            liveness?: ("ping" | "tcp" | "http" | "status_page") | null;
             /** Liveness Port */
             liveness_port?: number | null;
             snmp?: components["schemas"]["SnmpIn"] | null;
             /** Notes */
             notes?: string | null;
+            /** Status Parts */
+            status_parts?: components["schemas"]["StatusPartIn"][] | null;
         };
         /** EventOut */
         EventOut: {
@@ -626,6 +646,11 @@ export interface components {
              * @default false
              */
             slow?: boolean;
+            /**
+             * Degraded
+             * @default false
+             */
+            degraded?: boolean;
         };
         /**
          * SnmpIn
@@ -685,6 +710,41 @@ export interface components {
             /** Has Priv Key */
             has_priv_key: boolean;
         };
+        /** StatusPageIn */
+        StatusPageIn: {
+            /** Url */
+            url: string;
+        };
+        /** StatusPageOut */
+        StatusPageOut: {
+            /** Url */
+            url: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Parts */
+            parts: components["schemas"]["StatusPagePartOut"][];
+        };
+        /** StatusPagePartOut */
+        StatusPagePartOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Group */
+            group: string | null;
+        };
+        /**
+         * StatusPartIn
+         * @description One part of a vendor's status page that a device watches.
+         */
+        StatusPartIn: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -725,6 +785,39 @@ export interface operations {
                     "application/json": {
                         [key: string]: string;
                     };
+                };
+            };
+        };
+    };
+    preview_status_page_api_status_page_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusPageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusPageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

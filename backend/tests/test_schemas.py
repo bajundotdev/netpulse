@@ -212,3 +212,66 @@ def test_device_update_accepts_url_and_http_liveness():
     assert u.url == "https://a.example/"
     with _pytest.raises(_VE):
         _DeviceUpdate(url="gopher://a")
+
+
+GH = {"name": "GitHub", "kind": "thirdparty", "url": "https://www.githubstatus.com/history"}
+
+
+def test_thirdparty_defaults_and_url_reduced_to_the_site():
+    d = DeviceIn(**GH)
+    assert d.url == "https://www.githubstatus.com"
+    assert d.host == "www.githubstatus.com"
+    assert (d.liveness, d.interval_s, d.timeout_ms, d.fail_threshold) == (
+        "status_page", 120, 10000, 1,
+    )
+    assert d.status_parts is None
+
+
+def test_other_kinds_keep_threshold_two_and_an_explicit_one_wins():
+    assert DeviceIn(name="x", host="10.0.0.1").fail_threshold == 2
+    assert DeviceIn(**GH, fail_threshold=3).fail_threshold == 3
+
+
+def test_thirdparty_keeps_parts():
+    d = DeviceIn(**GH, status_parts=[{"id": "a1", "name": "Actions"}])
+    assert d.status_parts[0].id == "a1"
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"url": None},
+        {"interval_s": 29},
+        {"liveness": "ping"},
+        {"liveness": "http"},
+        {"checks": [{"type": "tcp", "params": {"port": 22}}]},
+        {"snmp": {"version": "v2c", "community": "public"}},
+        {"status_parts": []},
+        {"status_parts": [{"id": "a", "name": "A"}, {"id": "a", "name": "B"}]},
+        {"status_parts": [{"id": "", "name": "A"}]},
+        {"status_parts": [{"id": "a", "name": "x" * 201}]},
+        {"url": "ftp://x.example"},
+    ],
+)
+def test_thirdparty_rejects(kw):
+    with pytest.raises(ValidationError):
+        DeviceIn(**{**GH, **kw})
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"status_parts": [{"id": "a", "name": "A"}]},
+        {"liveness": "status_page"},
+    ],
+)
+def test_other_kinds_reject_status_page_settings(kw):
+    with pytest.raises(ValidationError):
+        DeviceIn(name="x", host="10.0.0.1", **kw)
+
+
+def test_update_rejects_repeated_and_empty_parts():
+    for parts in ([], [{"id": "a", "name": "A"}, {"id": "a", "name": "A"}]):
+        with pytest.raises(ValidationError):
+            DeviceUpdate(status_parts=parts)
+    assert DeviceUpdate(status_parts=None).status_parts is None

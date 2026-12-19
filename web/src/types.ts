@@ -11,8 +11,8 @@ export type Range = "1h" | "24h" | "7d";
 export type View = "list" | "cards";
 export type SortKey = "problems" | "name" | "host" | "latency";
 
-export type DeviceKind = "dc" | "server" | "switch" | "printer" | "other" | "web";
-export type Liveness = "ping" | "tcp" | "http";
+export type DeviceKind = "dc" | "server" | "switch" | "printer" | "other" | "web" | "thirdparty";
+export type Liveness = "ping" | "tcp" | "http" | "status_page";
 export type SnmpVersion = "v2c" | "v3";
 export type AuthProto = "none" | "MD5" | "SHA" | "SHA256";
 export type PrivProto = "none" | "DES" | "AES128" | "AES256";
@@ -85,14 +85,20 @@ export type DeviceIn = Omit<Schemas["DeviceIn"], "checks"> & { checks?: CheckIn[
 
 export type DeviceUpdate = Schemas["DeviceUpdate"];
 
-export type DeviceOut = Omit<Schemas["DeviceOut"], "kind" | "liveness" | "snmp" | "checks"> & {
+// A part of a vendor status page that a third-party service watches.
+export type StatusPart = { id: string; name: string };
+
+export type DeviceOut = Omit<Schemas["DeviceOut"], "kind" | "liveness" | "snmp" | "checks" | "status_parts"> & {
   kind: DeviceKind;
+  status_parts: StatusPart[] | null;
   liveness: Liveness;
   snmp: SnmpOut | null;
   checks: CheckOut[];
 };
 
 export type ResultOut = Schemas["ResultOut"];
+
+export type StatusPageOut = Schemas["StatusPageOut"];
 
 export type InterfaceOut = Schemas["InterfaceOut"];
 export type InterfaceChangeOut = Schemas["InterfaceChangeOut"];

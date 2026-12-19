@@ -186,7 +186,7 @@ def check_error_reason(exc: Exception, params: dict, secret: str | None) -> str:
     return _error_reason(exc, secret, str(auth.get("username") or ""))
 
 
-async def _read_capped(response: httpx2.Response) -> bytes:
+async def read_capped(response: httpx2.Response) -> bytes:
     body = bytearray()
     async for chunk in response.aiter_bytes():
         body += chunk
@@ -319,7 +319,7 @@ class HttpChecker:
                     content=body.encode() if isinstance(body, str) else None,
                     timeout=timeout_ms / 1000,
                 ) as response:
-                    data = await _read_capped(response) if need_body else b""
+                    data = await read_capped(response) if need_body else b""
                     elapsed_ms = (self._clock() - started) * 1000
                     status, final_url = response.status_code, str(response.url)
         except asyncio.CancelledError:

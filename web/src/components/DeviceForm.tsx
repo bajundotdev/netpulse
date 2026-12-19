@@ -4,6 +4,7 @@ import { OPTION, SelectField, TextAreaField, TextField, pick } from "@/component
 import HttpTab from "@/components/HttpTab";
 import PortsTab from "@/components/PortsTab";
 import SnmpTab from "@/components/SnmpTab";
+import StatusPartsTab from "@/components/StatusPartsTab";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -12,6 +13,7 @@ import { KIND_LABELS } from "@/features/format";
 import { HttpFormError, applyHttpChanges, desiredHttpChecks, httpFormsOf, type HttpSaveError } from "@/features/http";
 import { applyPortChanges, portsOf, withPendingPort, type BaselineError } from "@/features/ports";
 import { attachScrollbars } from "@/features/scrollbars";
+import { PRESETS, presetFor, sameAddress, withScheme, type PartsChoice } from "@/features/statusPage";
 import { applySnmpChanges, buildSnmpPayload, desiredSnmpChecks, snmpFormOf } from "@/features/snmp";
 import type { CheckOut, DeviceIn, DeviceKind, DeviceOut, Liveness } from "@/types";
 
@@ -45,6 +47,10 @@ const DEFAULTS: FormValues = {
 };
 
 const KINDS = Object.keys(KIND_LABELS) as DeviceKind[];
+const OTHER_SERVICE = "other";
+// Fields the server may name that the third-party form does not show.
+const HIDDEN_FOR_VENDOR: FieldKey[] = ["host", "liveness", "liveness_port"];
+const NO_PARTS_PICKED = "Tick at least one part, or choose Whole service.";
 const LIVENESS: readonly Liveness[] = ["ping", "tcp"];
 // A website's interval and timeout may stay empty: the server then applies 30 s / 10000 ms.
 const WEB_INTERVAL_HINT = "30";
@@ -66,7 +72,22 @@ function toForm(device: DeviceOut | undefined): FormValues {
   };
 }
 
-function toBody(f: FormValues): Omit<DeviceIn, "checks" | "snmp"> {
+function toBody(f: FormValues, parts: PartsChoice, editing: boolean): Omit<DeviceIn, "checks" | "snmp"> {
+  if (f.kind === "thirdparty") {
+    // No host, ports or checks: the server derives the host from the address. Empty numbers take its defaults.
+    return {
+      name: f.name,
+      kind: "thirdparty",
+      url: withScheme(f.url),
+      liveness: "status_page",
+      status_parts: parts.mode === "parts" ? parts.picked : null,
+      ...(f.interval_s.trim() === "" ? {} : { interval_s: Number(f.interval_s) }),
+      ...(f.fail_threshold.trim() === "" ? {} : { fail_threshold: Number(f.fail_threshold) }),
+      ...(f.timeout_ms.trim() === "" ? {} : { timeout_ms: Number(f.timeout_ms) }),
+      // Clearing the notes of a saved device has to say so; a new one just leaves them out.
+      ...(f.notes.trim() !== "" ? { notes: f.notes } : editing ? { notes: null } : {}),
+    };
+  }
   if (f.kind === "web") {
     // The host is derived from the URL; liveness is the HTTP request itself.
     return {
@@ -95,26 +116,28 @@ function toBody(f: FormValues): Omit<DeviceIn, "checks" | "snmp"> {
   };
 }
 
-// Kind "web" has no host or liveness choice, and its interval / timeout may be left to the server's
-// defaults; the untouched values of other kinds are blanked going in and restored coming out.
+type Numbers = Pick<FormValues, "interval_s" | "fail_threshold" | "timeout_ms">;
+
+// What the three numbers hold, untouched, for each kind. A website or third-party service may leave
+// them empty: the server then applies its own defaults.
+function defaultsOf(kind: DeviceKind): Numbers {
+  if (kind === "thirdparty") return { interval_s: "", fail_threshold: "", timeout_ms: "" };
+  if (kind === "web") return { interval_s: "", fail_threshold: DEFAULTS.fail_threshold, timeout_ms: "" };
+  return DEFAULTS;
+}
+
+// Kinds "web" and "thirdparty" have no host or liveness choice; the numbers still at the previous
+// kind's default move to the new kind's default, and typed ones stay.
 function changeKind(f: FormValues, kind: DeviceKind): FormValues {
   if (kind === f.kind) return f;
-  if (kind === "web") {
-    return {
-      ...f,
-      kind,
-      liveness: "http",
-      interval_s: f.interval_s === DEFAULTS.interval_s ? "" : f.interval_s,
-      timeout_ms: f.timeout_ms === DEFAULTS.timeout_ms ? "" : f.timeout_ms,
-    };
-  }
-  return {
-    ...f,
-    kind,
-    liveness: f.liveness === "http" ? "ping" : f.liveness,
-    interval_s: f.interval_s === "" ? DEFAULTS.interval_s : f.interval_s,
-    timeout_ms: f.timeout_ms === "" ? DEFAULTS.timeout_ms : f.timeout_ms,
-  };
+  const from = defaultsOf(f.kind);
+  const to = defaultsOf(kind);
+  const move = (key: keyof Numbers) => (f[key] === from[key] ? to[key] : f[key]);
+  // A status page address and a website's URL are not interchangeable, and a preset's name goes with it.
+  const dropAddress = kind === "thirdparty" || f.kind === "thirdparty";
+  const name = dropAddress && f.name === presetFor(f.url)?.name ? "" : f.name;
+  const liveness: Liveness = kind === "web" ? "http" : kind === "thirdparty" ? "status_page" : f.liveness === "http" || f.liveness === "status_page" ? "ping" : f.liveness;
+  return { ...f, kind, liveness, name, url: dropAddress ? "" : f.url, interval_s: move("interval_s"), fail_threshold: move("fail_threshold"), timeout_ms: move("timeout_ms") };
 }
 
 interface FormErrors {
@@ -132,7 +155,8 @@ function parseError(err: unknown): FormErrors {
     const general: string[] = [];
     for (const item of err.detail as { loc?: unknown; msg?: unknown }[]) {
       const loc = Array.isArray(item.loc) ? item.loc : [];
-      const field: unknown = loc.length > 1 ? loc[loc.length - 1] : null;
+      // An error inside the chosen parts belongs to no single field, whatever its last word is.
+      const field: unknown = loc.length > 1 && !loc.includes("status_parts") ? loc[loc.length - 1] : null;
       const msg = String(item.msg ?? "Invalid value").replace(/^Value error, /, "");
       if (typeof field === "string" && isFieldKey(field)) {
         const prev = fields[field];
@@ -165,14 +189,69 @@ export default function DeviceForm({ device, onSaved, onClose }: Props) {
     setHttpForms(next);
   };
   const [baseline, setBaseline] = useState<CheckOut[]>(() => device?.checks ?? []);
+  const [parts, setPartsChoice] = useState<PartsChoice>(() =>
+    device?.status_parts?.length ? { mode: "parts", picked: device.status_parts } : { mode: "whole", picked: [] },
+  );
+  const [partsError, setPartsError] = useState<string | null>(null);
+  const setParts = (next: PartsChoice) => {
+    setPartsError(null);
+    setPartsChoice(next);
+  };
   const [saving, setSaving] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const set = (key: TextKey) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const err = (key: FieldKey) => errors.fields[key];
   const web = form.kind === "web";
+  const vendor = form.kind === "thirdparty";
+  const kinds = device ? KINDS.filter((k) => (k === "thirdparty") === (device.kind === "thirdparty")) : KINDS;
+  const partsCount = parts.mode === "parts" ? parts.picked.length : 0;
+
+  // A different address means different parts: the ticks go, the choice of mode stays.
+  const setAddress = (next: string) => {
+    setForm((f) => ({ ...f, url: next }));
+    if (!sameAddress(next, form.url)) setParts({ mode: parts.mode, picked: [] });
+  };
+  const chooseService = (name: string) => {
+    const preset = PRESETS.find((p) => p.name === name);
+    if (!preset) {
+      // "Other status page" empties the address only when it held a preset's.
+      if (presetFor(form.url)) setAddress("");
+      return;
+    }
+    // A new service takes the vendor's name unless the user made it their own.
+    const was = presetFor(form.url)?.name;
+    if (!device && (form.name === "" || form.name === was)) setForm((f) => ({ ...f, name: preset.name }));
+    setAddress(preset.url);
+  };
+
+  const saveVendor = async () => {
+    if (parts.mode === "parts" && parts.picked.length === 0) {
+      setPartsError(NO_PARTS_PICKED);
+      setTab("parts");
+      return;
+    }
+    setSaving(true);
+    setErrors({ fields: {}, general: null });
+    try {
+      const body = toBody(form, parts, device !== undefined);
+      await onSaved(device ? await updateDevice(device.id, body) : await createDevice(body));
+    } catch (caught) {
+      const parsed = parseError(caught);
+      // Fields this kind does not show join the general message; the shown ones are on General.
+      const hidden = HIDDEN_FOR_VENDOR.flatMap((key) => parsed.fields[key] ?? []);
+      const fields = { ...parsed.fields };
+      for (const key of HIDDEN_FOR_VENDOR) delete fields[key];
+      setErrors({ fields, general: [parsed.general, ...hidden].filter(Boolean).join("; ") || null });
+      if (Object.keys(fields).length > 0) setTab("general");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    // Ports, HTTP and SNMP leftovers from another kind are not saved, so they never block.
+    if (vendor) return saveVendor();
     // A port still in the "Add TCP port" box is saved too; an invalid one blocks saving.
     const pending = withPendingPort(ports, portText);
     setPortError(pending.error);
@@ -199,7 +278,7 @@ export default function DeviceForm({ device, onSaved, onClose }: Props) {
     setErrors({ fields: {}, general: null });
     let working = baseline;
     try {
-      const body = toBody(form);
+      const body = toBody(form, parts, device !== undefined);
       const desired = desiredSnmpChecks(snmp);
       const payload = buildSnmpPayload(snmp);
       let saved: DeviceOut;
@@ -268,9 +347,10 @@ export default function DeviceForm({ device, onSaved, onClose }: Props) {
           <Tabs value={tab} onValueChange={setTab}>
             <TabsList className="w-full">
               <TabsTrigger value="general">General</TabsTrigger>
-              <TabsTrigger value="ports">{`Ports${ports.length ? ` (${ports.length})` : ""}`}</TabsTrigger>
-              <TabsTrigger value="http">{`HTTP${http.length ? ` (${http.length})` : ""}`}</TabsTrigger>
-              <TabsTrigger value="snmp">{`SNMP${snmp.version === "off" ? "" : ` (${snmp.version})`}`}</TabsTrigger>
+              {vendor && <TabsTrigger value="parts">{`Parts${partsCount ? ` (${partsCount})` : ""}`}</TabsTrigger>}
+              {!vendor && <TabsTrigger value="ports">{`Ports${ports.length ? ` (${ports.length})` : ""}`}</TabsTrigger>}
+              {!vendor && <TabsTrigger value="http">{`HTTP${http.length ? ` (${http.length})` : ""}`}</TabsTrigger>}
+              {!vendor && <TabsTrigger value="snmp">{`SNMP${snmp.version === "off" ? "" : ` (${snmp.version})`}`}</TabsTrigger>}
             </TabsList>
             <TabsContent value="general" className="grid gap-3 pt-2">
               <TextField
@@ -282,7 +362,36 @@ export default function DeviceForm({ device, onSaved, onClose }: Props) {
                 onChange={set("name")}
                 error={err("name")}
               />
-              {web ? (
+              {vendor && (
+                <>
+                  <SelectField
+                    id="device-service"
+                    label="Service"
+                    value={presetFor(form.url)?.name ?? OTHER_SERVICE}
+                    onChange={(e) => chooseService(e.target.value)}
+                  >
+                    {PRESETS.map((p) => (
+                      <option key={p.name} value={p.name} className={OPTION}>
+                        {p.name}
+                      </option>
+                    ))}
+                    <option value={OTHER_SERVICE} className={OPTION}>
+                      Other status page
+                    </option>
+                  </SelectField>
+                  <TextField
+                    id="device-url"
+                    label="Status page address"
+                    required
+                    className="font-mono"
+                    placeholder="https://www.githubstatus.com"
+                    value={form.url}
+                    onChange={(e) => setAddress(e.target.value)}
+                    error={err("url")}
+                  />
+                </>
+              )}
+              {vendor ? null : web ? (
                 <TextField
                   id="device-url"
                   label="URL"
@@ -309,16 +418,21 @@ export default function DeviceForm({ device, onSaved, onClose }: Props) {
                 id="device-kind"
                 label="Kind"
                 value={form.kind}
-                onChange={(e) => setForm((f) => changeKind(f, pick(KINDS, e.target.value, "other")))}
+                disabled={device?.kind === "thirdparty"}
+                onChange={(e) => {
+                  const next = pick(KINDS, e.target.value, "other");
+                  setForm((f) => changeKind(f, next));
+                  if (next !== form.kind && (next === "thirdparty" || vendor)) setParts({ mode: parts.mode, picked: [] });
+                }}
                 error={err("kind")}
               >
-                {KINDS.map((value) => (
+                {kinds.map((value) => (
                   <option key={value} value={value} className={OPTION}>
                     {KIND_LABELS[value]}
                   </option>
                 ))}
               </SelectField>
-              {!web && (
+              {!web && !vendor && (
               <div className="grid grid-cols-2 gap-3">
                 <SelectField
                   id="device-liveness"
@@ -353,9 +467,9 @@ export default function DeviceForm({ device, onSaved, onClose }: Props) {
                   id="device-interval_s"
                   label="Interval (s)"
                   type="number"
-                  min={2}
+                  min={vendor ? 30 : 2}
                   max={3600}
-                  placeholder={web ? WEB_INTERVAL_HINT : undefined}
+                  placeholder={vendor ? "120" : web ? WEB_INTERVAL_HINT : undefined}
                   value={form.interval_s}
                   onChange={set("interval_s")}
                   error={err("interval_s")}
@@ -366,6 +480,7 @@ export default function DeviceForm({ device, onSaved, onClose }: Props) {
                   type="number"
                   min={1}
                   max={10}
+                  placeholder={vendor ? "1" : undefined}
                   value={form.fail_threshold}
                   onChange={set("fail_threshold")}
                   error={err("fail_threshold")}
@@ -376,13 +491,16 @@ export default function DeviceForm({ device, onSaved, onClose }: Props) {
                   type="number"
                   min={200}
                   max={10000}
-                  placeholder={web ? WEB_TIMEOUT_HINT : undefined}
+                  placeholder={web || vendor ? WEB_TIMEOUT_HINT : undefined}
                   value={form.timeout_ms}
                   onChange={set("timeout_ms")}
                   error={err("timeout_ms")}
                 />
               </div>
               <TextAreaField id="device-notes" label="Notes" rows={2} value={form.notes} onChange={set("notes")} error={err("notes")} />
+            </TabsContent>
+            <TabsContent value="parts" className="pt-2">
+              <StatusPartsTab url={form.url} value={parts} onChange={setParts} error={partsError} />
             </TabsContent>
             <TabsContent value="ports" className="pt-2">
               <PortsTab

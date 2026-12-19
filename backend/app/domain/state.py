@@ -58,9 +58,11 @@ def next_state(
     now: datetime,
 ) -> tuple[DeviceState, DomainEvent | None]:
     if liveness.ok:
-        # A slow result is ok but counts as failing for DEGRADED; a slow liveness never counts
+        # A slow or degraded result is ok but counts as failing for DEGRADED; it never counts
         # toward the DOWN threshold.
-        failing = ([liveness] if liveness.slow else []) + [r for r in others if not r.ok or r.slow]
+        failing = ([liveness] if liveness.slow or liveness.degraded else []) + [
+            r for r in others if not r.ok or r.slow or r.degraded
+        ]
         if failing:
             detail = ", ".join(f"{r.label} {r.reason or 'failed'}" for r in failing)
             return _transition(

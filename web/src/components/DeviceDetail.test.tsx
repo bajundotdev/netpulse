@@ -32,6 +32,7 @@ const device: LiveDevice = {
   url: null,
   snmp: null,
   notes: "rack 4",
+  status_parts: null,
   checks: [],
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
@@ -229,5 +230,110 @@ describe("DeviceDetail HTTP results", () => {
     expect(within(dialog).getByText("Certificate (api)")).toBeInTheDocument();
     expect(within(dialog).getByText("expires 2026-12-01 (17 days)")).toBeInTheDocument();
     expect(error.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+  });
+
+  describe("third-party service", () => {
+    const vendor = (value: unknown, o: Partial<LiveDevice> = {}): LiveDevice => ({
+      ...device,
+      name: "GitHub",
+      host: "githubstatus.com",
+      kind: "thirdparty",
+      liveness: "status_page",
+      liveness_port: null,
+      interval_s: 120,
+      fail_threshold: 1,
+      timeout_ms: 10000,
+      url: "https://www.githubstatus.com",
+      status: "DEGRADED",
+      notes: null,
+      results: [
+        { type: "status_page", label: "Service status", ok: true, check_id: null, degraded: true, reason: "Partially Degraded Service", value },
+      ],
+      ...o,
+    });
+    const page = (o: Record<string, unknown> = {}) => ({
+      reachable: true,
+      page_name: "GitHub",
+      description: "Partial outage",
+      parts: [
+        { id: "a", name: "Actions", status: "partial_outage" },
+        { id: "b", name: "Git Operations", status: "operational" },
+      ],
+      more_parts: 3,
+      incidents: [
+        { name: "Actions is slow", status: "investigating", update: "We are looking", updated_at: "2026-01-01T10:00:00Z", url: "https://www.githubstatus.com/incidents/1" },
+      ],
+      maintenances: [],
+      ...o,
+    });
+
+    it("lists parts in words, the overflow, the incident and the status page link", () => {
+      setup({ device: vendor(page()) });
+      const parts = screen.getByRole("heading", { name: "Parts" }).parentElement as HTMLElement;
+      expect(within(parts).getByText("Actions")).toBeInTheDocument();
+      expect(within(parts).getByText("Partial outage")).toBeInTheDocument();
+      expect(within(parts).getByText("Operational")).toBeInTheDocument();
+      expect(within(parts).getByText("and 3 more")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Incidents" })).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Maintenance" })).not.toBeInTheDocument();
+      expect(screen.getByText("We are looking")).toBeInTheDocument();
+      const incident = screen.getByRole("link", { name: "Actions is slow" });
+      expect(incident).toHaveAttribute("href", "https://www.githubstatus.com/incidents/1");
+      expect(incident).toHaveAttribute("rel", "noreferrer");
+      const open = screen.getByRole("link", { name: "Open status page" });
+      expect(open).toHaveAttribute("href", "https://www.githubstatus.com");
+      expect(open).toHaveAttribute("target", "_blank");
+      expect(open).toHaveAttribute("rel", "noreferrer");
+    });
+
+    it("lists a maintenance notice under its own heading", () => {
+      const maint = page({
+        incidents: [],
+        maintenances: [{ name: "Database upgrade", status: "in_progress", update: "Read-only for a while", updated_at: null, url: null }],
+      });
+      setup({ device: vendor(maint) });
+      expect(screen.getByRole("heading", { name: "Maintenance" })).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Incidents" })).not.toBeInTheDocument();
+      expect(screen.getByText("Database upgrade")).toBeInTheDocument();
+      expect(screen.getByText("Read-only for a while")).toBeInTheDocument();
+      expect(screen.getByText("(in progress)")).toBeInTheDocument();
+    });
+
+    it("shows a major outage part in words and as a danger badge", () => {
+      const major = page({ parts: [{ id: "a", name: "Actions", status: "major_outage" }], more_parts: 0 });
+      setup({ device: vendor(major) });
+      expect(screen.getByText("Major outage")).toHaveClass("bg-red-500");
+    });
+
+    it("shows the liveness line, a WARN result and no raw value", () => {
+      setup({ device: vendor(page()) });
+      expect(screen.getByText("Status page, read every 120s, 10000 ms timeout")).toBeInTheDocument();
+      const row = screen.getByRole("cell", { name: "Service status" }).closest("tr") as HTMLElement;
+      expect(within(row).getByText("WARN")).toBeInTheDocument();
+      expect(within(row).getByText("Partially Degraded Service")).toBeInTheDocument();
+      expect(screen.queryByText(/\[object Object\]/)).not.toBeInTheDocument();
+    });
+
+    it("renders vendor markup as text and drops an unsafe incident link", () => {
+      const evil = page({
+        incidents: [{ name: "Bad", status: "investigating", update: "<img src=x onerror=alert(1)>", updated_at: null, url: "javascript:alert(1)" }],
+      });
+      const { dialog } = setup({ device: vendor(evil) });
+      expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
+      expect(dialog.querySelector("img")).toBeNull();
+      expect(screen.queryByRole("link", { name: "Bad" })).not.toBeInTheDocument();
+      expect(screen.getByText("Bad")).toBeInTheDocument();
+    });
+
+    it("keeps the status page link when the page is unreachable", () => {
+      setup({ device: vendor({ reachable: false }, { results: [{ type: "status_page", label: "Service status", ok: true, check_id: null, degraded: true, reason: "unknown, couldn't reach status page (timeout)", value: { reachable: false } }] }) });
+      expect(screen.getByRole("link", { name: "Open status page" })).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Parts" })).not.toBeInTheDocument();
+    });
+
+    it("shows nothing of this for other kinds", () => {
+      setup();
+      expect(screen.queryByRole("link", { name: "Open status page" })).not.toBeInTheDocument();
+    });
   });
 });

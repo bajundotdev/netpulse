@@ -4,17 +4,24 @@ import { deleteDevice, testDevice, updateDevice } from "@/api/client";
 import InterfacesSection from "@/components/InterfacesSection";
 import MuteButton from "@/components/MuteButton";
 import StatusBadge from "@/components/StatusBadge";
+import StatusPageSection from "@/components/StatusPageSection";
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { certExpiryLine, httpResultDetail } from "@/features/http";
 import { KIND_LABELS, formatResultValue, statusVariant } from "@/features/format";
+import { statusPageValue } from "@/features/statusPage";
 import { attachScrollbars } from "@/features/scrollbars";
 import { summarize } from "@/features/interfaces";
 import { useMonitor } from "@/state/MonitorContext";
 import type { LiveDevice, ResultOut } from "@/types";
 
-const LIVENESS_WORDS: Record<LiveDevice["liveness"], string> = { ping: "Ping", tcp: "TCP", http: "HTTP request" };
+const LIVENESS_WORDS: Record<LiveDevice["liveness"], string> = {
+  ping: "Ping",
+  tcp: "TCP",
+  http: "HTTP request",
+  status_page: "Status page",
+};
 
 function errorMessage(err: unknown): string {
   if (err instanceof Error) {
@@ -29,6 +36,11 @@ function resultDetail(r: ResultOut): string {
   if (r.type === "snmp_if" && r.value && typeof r.value === "object") {
     const summary = summarize(Object.values(r.value as Record<string, { status: string }>));
     return r.reason ? `${r.reason} — ${summary}` : summary;
+  }
+  // The vendor's description stands in for a missing reason; the raw value is never printed.
+  if (r.type === "status_page") {
+    const value = statusPageValue({ results: [r] });
+    return r.reason ?? (value?.reachable ? value.description : "");
   }
   return r.reason ?? formatResultValue(r.value);
 }
@@ -50,7 +62,11 @@ function ResultsTable({ results }: { results: ResultOut[] | null | undefined }) 
           <tr key={`${r.check_id ?? r.type}-${i}`} className="border-b last:border-0">
             <td className="py-1 pr-2">{r.label}</td>
             <td className="py-1 pr-2">
-              <StatusBadge tone={r.ok ? "success" : "danger"}>{r.ok ? "OK" : "FAIL"}</StatusBadge>
+              {r.ok && r.degraded ? (
+                <StatusBadge tone="warning">WARN</StatusBadge>
+              ) : (
+                <StatusBadge tone={r.ok ? "success" : "danger"}>{r.ok ? "OK" : "FAIL"}</StatusBadge>
+              )}
             </td>
             <td className="py-1 pr-2 text-right font-mono">
               {r.latency_ms == null ? "-" : `${Math.round(r.latency_ms)} ms`}
@@ -133,7 +149,9 @@ export default function DeviceDetail({ device, onClose, onEdit }: Props) {
     ["Kind", KIND_LABELS[device.kind] ?? device.kind],
     [
       "Liveness",
-      `${LIVENESS_WORDS[device.liveness]}${device.liveness === "tcp" ? ` port ${device.liveness_port}` : ""}, every ${device.interval_s}s, down after ${device.fail_threshold} failures, ${device.timeout_ms} ms timeout`,
+      device.liveness === "status_page"
+        ? `${LIVENESS_WORDS.status_page}, read every ${device.interval_s}s, ${device.timeout_ms} ms timeout`
+        : `${LIVENESS_WORDS[device.liveness]}${device.liveness === "tcp" ? ` port ${device.liveness_port}` : ""}, every ${device.interval_s}s, down after ${device.fail_threshold} failures, ${device.timeout_ms} ms timeout`,
     ],
   ];
   // One line per host:port and expiry: the site's own request and a check on the same endpoint
@@ -193,6 +211,7 @@ export default function DeviceDetail({ device, onClose, onEdit }: Props) {
           <h3 className="text-sm font-medium">Latest results</h3>
           <ResultsTable results={device.results} />
         </section>
+        <StatusPageSection device={device} />
         <InterfacesSection device={device} />
         {tested && (
           <section className="grid gap-2">

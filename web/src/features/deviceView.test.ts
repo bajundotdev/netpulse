@@ -5,7 +5,7 @@ import { compareHosts, filterDevices, headline, problemLine, sortDevices } from 
 const dev = (o: Partial<LiveDevice> = {}): LiveDevice => ({
   id: 1, name: "x", host: "10.0.0.1", kind: "server", status: "UP", notes: null,
   enabled: true, interval_s: 5, fail_threshold: 2, timeout_ms: 1000, liveness: "ping",
-  liveness_port: null, url: null, snmp: null, created_at: "", updated_at: "", since: null,
+  liveness_port: null, url: null, snmp: null, status_parts: null, created_at: "", updated_at: "", since: null,
   consecutive_failures: 0, checks: [], results: [], latency: [], ...o,
 });
 
@@ -116,6 +116,14 @@ describe("problemLine", () => {
     expect(problemLine(d)).toBe("DEGRADED: tcp/389 refused, tcp/88 timeout, tcp/445 failed");
   });
 
+  test("a degraded result that is ok says degraded, not failed", () => {
+    const d = dev({
+      status: "DEGRADED",
+      results: [{ type: "status_page", label: "Service status", ok: true, check_id: null, degraded: true }],
+    });
+    expect(problemLine(d)).toBe("DEGRADED: Service status degraded");
+  });
+
   test("other statuses give null", () => {
     expect(problemLine(dev({ status: "UP" }))).toBeNull();
     expect(problemLine(dev({ status: "PAUSED" }))).toBeNull();
@@ -167,5 +175,22 @@ describe("filterDevices on websites", () => {
     expect(filterDevices([...ds, web], "api.example.org").map((d) => d.id)).toEqual([20]);
     expect(filterDevices([...ds, web], "api/health").map((d) => d.id)).toEqual([20]);
     expect(filterDevices([...ds, web], "website").map((d) => d.id)).toEqual([20]);
+  });
+});
+
+describe("problemLine with a status page", () => {
+  test("a degraded liveness result is named with its reason", () => {
+    const d = dev({
+      status: "DEGRADED",
+      results: [
+        { type: "status_page", label: "Service status", ok: true, check_id: null, degraded: true, reason: "Partially Degraded Service" },
+      ],
+    });
+    expect(problemLine(d)).toBe("DEGRADED: Service status Partially Degraded Service");
+  });
+
+  test("a degraded result that is not set changes nothing", () => {
+    const d = dev({ status: "DEGRADED", results: [{ type: "status_page", label: "Service status", ok: true, check_id: null, degraded: false }] });
+    expect(problemLine(d)).toBe("DEGRADED");
   });
 });

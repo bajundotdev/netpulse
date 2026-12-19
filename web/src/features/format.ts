@@ -59,6 +59,7 @@ export const KIND_LABELS: Record<DeviceKind, string> = {
   printer: "Printer",
   other: "Other",
   web: "Website / API",
+  thirdparty: "Third-party service",
 };
 
 // sysUpTime ticks are 1/100 s.

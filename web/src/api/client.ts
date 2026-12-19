@@ -13,6 +13,7 @@ import type {
   InterfaceSampleOut,
   Range,
   ResultOut,
+  StatusPageOut,
 } from "@/types";
 
 export class ApiError extends Error {
@@ -93,6 +94,7 @@ export const listEvents = (params?: EventsQuery) => request<EventOut[]>("GET", "
 export const ackEvent = (id: number) => requestNoContent("POST", `/events/${id}/ack`);
 export const clearEvents = () => request<EventsCleared>("DELETE", "/events");
 export const getHistory = (range: Range) => request<HistoryOut>("GET", "/history", { params: { range } });
+export const readStatusPage = (url: string) => request<StatusPageOut>("POST", "/status-page", { body: { url } });
 export const listInterfaces = (id: number) => request<InterfaceOut[]>("GET", `/devices/${id}/interfaces`);
 export const interfaceChanges = (id: number, ifIndex: number, range: ChangesRange) =>
   request<InterfaceChangeOut[]>("GET", `/devices/${id}/interfaces/${ifIndex}/changes`, { params: { range } });
@@ -137,6 +139,7 @@ export type ApiEndpointChecks = Checks<[
   Narrows<Returns<typeof testDevice>, JsonBody<Op<"/api/devices/{device_id}/test", "post">, 200>>,
   Narrows<Returns<typeof getStatus>, JsonBody<Op<"/api/status", "get">, 200>>,
   Narrows<Returns<typeof listEvents>, JsonBody<Op<"/api/events", "get">, 200>>,
+  Narrows<Returns<typeof readStatusPage>, JsonBody<Op<"/api/status-page", "post">, 200>>,
   Narrows<Returns<typeof getHistory>, JsonBody<Op<"/api/history", "get">, 200>>,
   Narrows<Returns<typeof listInterfaces>, JsonBody<Op<"/api/devices/{device_id}/interfaces", "get">, 200>>,
   Narrows<

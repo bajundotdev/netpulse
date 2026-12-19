@@ -2,6 +2,7 @@ import HttpChips from "./HttpChips";
 import MuteButton from "./MuteButton";
 import PortChips from "./PortChips";
 import Sparkline from "./Sparkline";
+import StatusPageChips from "./StatusPageChips";
 import StatusBadge, { STATUS_RING } from "./StatusBadge";
 import { Card } from "@/components/ui/card";
 import { KIND_LABELS, formatDuration, formatUptime, parseTs, statusVariant } from "@/features/format";
@@ -54,6 +55,7 @@ export default function DeviceCard({ device, now, onOpen }: Props) {
         </div>
         <PortChips device={device} />
         <HttpChips device={device} />
+        <StatusPageChips device={device} />
         {uptime && <div className="mt-1 text-sm text-muted-foreground">Uptime {formatUptime(uptime.value as number | string)}</div>}
         <div className="mt-1 flex justify-between text-sm text-muted-foreground">
           <span>{KIND_LABELS[device.kind] ?? device.kind}</span>

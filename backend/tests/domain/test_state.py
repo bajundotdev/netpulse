@@ -93,3 +93,26 @@ def test_slow_liveness_does_not_count_toward_down():
     prev = DeviceState(DeviceStatus.UP, 1, T0)
     s, _ = next_state(prev, "WEB", 1, slow("http"), [], 2, T1)
     assert s.status is DeviceStatus.DEGRADED and s.consecutive_failures == 0
+
+
+def degraded_page() -> CheckResult:
+    return CheckResult(
+        type=CheckType.STATUS_PAGE,
+        label="Service status",
+        ok=True,
+        degraded=True,
+        reason="Partially Degraded Service",
+    )
+
+
+def test_degraded_liveness_is_degraded_and_resets_failures():
+    prev = DeviceState(DeviceStatus.UP, 1, T0)
+    s, ev = next_state(prev, "GitHub", 1, degraded_page(), [], 1, T1)
+    assert s.status is DeviceStatus.DEGRADED and s.consecutive_failures == 0
+    assert ev.message == "GitHub DEGRADED: Service status Partially Degraded Service"
+    assert ev.severity is Severity.WARNING
+
+
+def test_degraded_other_check_is_degraded():
+    s, ev = next_state(DeviceState(DeviceStatus.UP, 0, T0), "X", 1, ok(), [degraded_page()], 2, T1)
+    assert s.status is DeviceStatus.DEGRADED
