@@ -169,3 +169,20 @@ describe("filterDevices on websites", () => {
     expect(filterDevices([...ds, web], "website").map((d) => d.id)).toEqual([20]);
   });
 });
+
+describe("problemLine with a status page", () => {
+  test("a degraded liveness result is named with its reason", () => {
+    const d = dev({
+      status: "DEGRADED",
+      results: [
+        { type: "status_page", label: "Service status", ok: true, check_id: null, degraded: true, reason: "Partially Degraded Service" },
+      ],
+    });
+    expect(problemLine(d)).toBe("DEGRADED: Service status Partially Degraded Service");
+  });
+
+  test("a degraded result that is not set changes nothing", () => {
+    const d = dev({ status: "DEGRADED", results: [{ type: "status_page", label: "Service status", ok: true, check_id: null, degraded: false }] });
+    expect(problemLine(d)).toBe("DEGRADED");
+  });
+});

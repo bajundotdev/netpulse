@@ -136,4 +136,36 @@ describe("DeviceCard HTTP chips", () => {
     // 112 days left: check 5 alone would warn at 120, but the server warns at the smallest (30)
     expect(screen.getByText("cert 112 d").parentElement).toHaveClass("bg-zinc-500");
   });
+  it("shows a third-party service with its maintenance chip while it is UP", () => {
+    const vendor: LiveDevice = {
+      ...device,
+      name: "GitHub",
+      host: "githubstatus.com",
+      kind: "thirdparty",
+      liveness: "status_page",
+      checks: [],
+      status: "UP",
+      results: [
+        {
+          type: "status_page",
+          label: "Service status",
+          ok: true,
+          check_id: null,
+          value: {
+            reachable: true,
+            page_name: "GitHub",
+            description: "All Systems Operational",
+            parts: [],
+            more_parts: 0,
+            incidents: [],
+            maintenances: [{ name: "DB upgrade", status: "in_progress", update: null, updated_at: null, url: null }],
+          },
+        },
+      ],
+    };
+    render(<DeviceCard device={vendor} now={NOW} onOpen={vi.fn()} />);
+    expect(screen.getByText("Third-party service")).toBeInTheDocument();
+    expect(screen.getByText("UP")).toBeInTheDocument();
+    expect(screen.getByText("Maintenance").closest("[title]")).toHaveAttribute("title", "DB upgrade");
+  });
 });

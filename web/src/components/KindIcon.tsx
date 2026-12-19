@@ -1,4 +1,4 @@
-import { Box, Globe, Network, Printer, Server, ServerCog, type LucideIcon } from "lucide-react";
+import { Box, Cloud, Globe, Network, Printer, Server, ServerCog, type LucideIcon } from "lucide-react";
 import type { DeviceKind } from "@/types";
 
 const ICONS: Record<DeviceKind, LucideIcon> = {
@@ -8,6 +8,7 @@ const ICONS: Record<DeviceKind, LucideIcon> = {
   printer: Printer,
   other: Box,
   web: Globe,
+  thirdparty: Cloud,
 };
 
 export default function KindIcon({ kind }: { kind: DeviceKind }) {

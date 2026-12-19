@@ -86,7 +86,8 @@ export function problemLine(device: Pick<LiveDevice, "status" | "results">): str
     return r ? `DOWN (${r.label}: ${r.reason ?? "failed"})` : "DOWN";
   }
   if (device.status === "DEGRADED") {
-    const failing = results.filter((x) => x.check_id != null && !x.ok);
+    // A degraded liveness result (a vendor's status page) counts too.
+    const failing = results.filter((x) => (x.check_id != null && !x.ok) || x.degraded === true);
     if (failing.length === 0) return "DEGRADED";
     return `DEGRADED: ${failing.map((x) => `${x.label} ${x.reason ?? "failed"}`).join(", ")}`;
   }
