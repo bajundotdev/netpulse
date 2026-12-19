@@ -29,7 +29,11 @@ procedure: set up in a minute, no agents, no templates.
     when it has expired, an info event once it is renewed.
 
   Full API checks are supported: method, headers, body, and bearer, basic or header auth.
-- **Statuses:** `UNKNOWN`, `UP`, `DEGRADED` (liveness fine, another check failing),
+- **Third-party services:** add a device of kind *Third-party service* to follow what a
+  vendor says about itself on its public status page (GitHub, Cloudflare, Zoom and others).
+  See [Third-party services](#third-party-services).
+- **Statuses:** `UNKNOWN`, `UP`, `DEGRADED` (liveness fine, another check failing, or a
+  vendor reporting trouble),
   `DOWN` (liveness failed `fail_threshold` times in a row), `PAUSED`.
   Defaults: poll every 5 s, `DOWN` after 2 consecutive failures, 1000 ms timeout.
 - **Event log:** persistent, with filter, acknowledge and clear. Events are written only
@@ -57,6 +61,7 @@ flowchart LR
   CHK --> TCP["TCP connect"]
   CHK --> HTTP["HTTP / TLS (httpx2)"]
   CHK --> SNMP["SNMP v2c/v3 adapter (pysnmp)"]
+  CHK --> VENDOR["Vendor status page (httpx2)"]
   SCHED --> SM["Device state machine"]
   SM -- "domain events" --> BUS(("Event bus"))
   BUS --> LOG["Event log writer"]
@@ -258,20 +263,55 @@ From `web/`, run `npm run build`. Then start the backend **without** `NETPULSE_D
 4. To watch a website or API, click **Add device**, choose kind *Website / API* and enter
    the URL. Open the HTTP tab to add checks (status, keyword, JSON value, certificate
    days, auth). **Test** on an HTTP check works after the device is saved.
-5. Allow browser notifications when asked. Use *Pause* to silence a device during planned
+5. To follow a vendor's service, click **Add device**, choose kind *Third-party service*
+   and pick the service, or paste the address of its status page. Open the **Parts** tab to
+   watch only the parts you use.
+6. Allow browser notifications when asked. Use *Pause* to silence a device during planned
    work and *Test now* to run its checks immediately.
    While a device is down the alarm repeats: a beep every 15 s and a flashing tab title
    (`⚠ 1 down – NetPulse`). The **Sound** button silences the beep for every device (the
    title keeps flashing). **Mute alarm** on a down device's card, list row or Details
    window silences just that one until it recovers; mutes are kept per browser and through a
    NetPulse restart. The first click, tap or key press on the page arms the sound.
-6. For a switch with the SNMP *interfaces* check on, open **Details**. The **Interfaces**
+7. For a switch with the SNMP *interfaces* check on, open **Details**. The **Interfaces**
    section lists every port with its name, description, status (Up, Down, Disabled when
    an admin has shut it, or the switch's own word such as testing), speed, current
    in/out rate, errors and how long it has been in that state. Use the filter and the
    search box to narrow it down. Watched ports (the ones ticked on the SNMP tab) are
    marked: only they raise alerts and event-log lines. Every other port still appears in the table and the interface change log, but never raises an alert or an event-log line. The name is the switch's ifDescr (for example `GigabitEthernet1/0/1`) and the description is its ifAlias.
-7. Scrollbars show while you scroll or move the mouse, and hide after a second.
+8. Scrollbars show while you scroll or move the mouse, and hide after a second.
+
+### Third-party services
+
+NetPulse reads the vendor's public status page every 2 minutes (30 s is the shortest
+interval you can set) and shows it like any other device: same list, alarm, history and
+event log. It needs internet access, directly or through `HTTPS_PROXY`, but no account.
+
+**Ready to pick:** GitHub, Cloudflare, Atlassian, Canva, Claude, Docker, Dropbox, Duo,
+OpenAI and Zoom. For another vendor, choose *Other status page* and paste its address. It
+works when the page offers the Atlassian Statuspage format (`/api/v2/summary.json`).
+NetPulse reads the page before saving and tells you if it can't.
+
+| Whole service: the vendor reports | Chosen parts: the worst one is | NetPulse shows |
+|---|---|---|
+| operational, or under maintenance | operational, or under maintenance | `UP` |
+| minor trouble, or a *partial* outage | degraded, or a partial outage | `DEGRADED` |
+| a major outage | a major outage | `DOWN`, with the alarm |
+
+- **Whole service or parts:** large vendors often have some small part degraded. Cloudflare,
+  for example, lists hundreds. On the **Parts** tab, choose *Only these parts* and tick what
+  you use. A chosen part that the vendor removes from its page shows as `DEGRADED`.
+- **Can't read the page:** the service shows `DEGRADED` with the reason, never `DOWN`. The
+  trouble may be your own internet connection, not the vendor.
+- **Incidents and maintenance:** open incidents and maintenance in progress appear as chips
+  on the card and in the opened list row. **Details** has the latest update, each part's
+  status and a link to the vendor's page. Maintenance alone raises no alert.
+- **One outage report is enough:** the fail threshold is 1, because the vendor has already
+  confirmed the outage.
+- **Not covered:** Microsoft 365, Azure, AWS, Google Workspace and Slack. They don't offer
+  this format.
+- A third-party service has no ports, HTTP or SNMP checks, and its kind can't be changed
+  later. Add a new device instead.
 
 ### Interface history, chart and CSV export
 
@@ -431,6 +471,9 @@ devices, history and the key.
   VLAN). If only ping-based devices are down, see the firewall note above.
 - **A device is `DEGRADED`:** open its detail and read the log message; it names the
   failing check (a port, an SNMP query).
+- **A third-party service says `couldn't reach status page`:** the PC running NetPulse can't
+  open the vendor's page. Check the internet connection and `HTTPS_PROXY`. It says nothing
+  about the vendor's own service.
 - **SNMP checks fail with `timeout`:** the SNMP service is not running, the community or
   v3 credentials are wrong, or the NetPulse PC is not in the allowed hosts list.
 - **Port already in use:** set `NETPULSE_PORT` to another value.
